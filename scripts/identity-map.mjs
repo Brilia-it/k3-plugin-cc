@@ -315,6 +315,16 @@ export const DECLARED_DIVERGENT = Object.freeze({
     "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have",
   "tests/runtime/setup.test.ts":
     "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8)",
+  "runtime/toml-error.ts":
+    "added: security backport from v3.0.0, tomlErrorLocation (upstream c32cd13 puts it in runtime/util.ts, which the 2.5.6 line does not have)",
+  "runtime/hooks/config-safety.ts":
+    "security backport from v3.0.0: a TOML parse failure reports only line and column, never the neighbouring config lines that can hold an API key (upstream c32cd13)",
+  "runtime/native-v2-preflight.ts":
+    "security backport from v3.0.0: a TOML parse failure reports only line and column, never the neighbouring config lines that can hold an API key (upstream c32cd13)",
+  "tests/runtime/native-v2-preflight.test.ts":
+    "security backport from v3.0.0: a parse failure does not quote config lines (upstream c32cd13)",
+  "tests/runtime/toml-error-redaction.test.ts":
+    "added: security backport from v3.0.0 (upstream c32cd13), importing tomlErrorLocation from runtime/toml-error.js",
 });
 
 // Upstream files this fork deliberately does not carry. Keys are paths in
