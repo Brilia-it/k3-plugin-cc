@@ -8,6 +8,34 @@
 
 > **Post-1.0 release history (v1.0.1 -> present) lives in [ROADMAP-TO-GA.md § Post-GA audit log](./ROADMAP-TO-GA.md#post-ga-audit-log)** and the "Version" / "Upstream compat" lines of [AGENTS.md](./AGENTS.md). Docs-only kimi-code compat checkups that don't bump the plugin version (e.g. the 0.14.2 / 0.14.3 patches) are recorded there, not here. Notable releases are summarized below; the GA entry and full pre-GA detail follow.
 
+## 2.5.6-brilia.0.1.1 - unreleased (fork)
+
+**Security fixes from upstream 3.0.0, on the 2.5.6 line.** Upstream 3.0.0 fixed security problems
+present in 2.7.3 and earlier; the 2.5.6 line had them too. This release carries the fixes without
+the 3.0.0 command renames or policy changes. Each one has a test that failed before the fix:
+
+- **`.git` in any letter case.** On a case-insensitive filesystem a rescue write reached the `.git`
+  pointer file through `.GIT`; reproduced on Windows. Native writes and `Bash.cwd` now refuse
+  `.git` in any letter case or with trailing dots or spaces (upstream edcc785).
+- **A short hook timeout no longer counts as enforcing.** kimi-code reads a hook that runs past its
+  timeout as allow, but a hand-edited `timeout = 1` verified as installed. An entry now needs at
+  least 15 seconds (no key = kimi-code's 30-second default); `setup --check` fails on a short one
+  and `setup` rewrites it (upstream 8881a31, 9cce7f8).
+- **No config lines in TOML errors.** A malformed `~/.kimi-code/config.toml` put neighbouring
+  lines, possibly an API key, into error output. Errors now say only
+  `syntax error at line N, column M` (upstream c32cd13).
+- **Paths kimi-code resolves differently.** The hook read `~/x` as a file inside the workspace and
+  allowed it, while kimi-code writes it in the home directory (upstream reproduced this with
+  kimi-code 2.7.3). A leading `~`, NUL and URL schemes are now
+  refused everywhere; on macOS and Linux also any backslash and drive letter, and rescue and
+  swarm-write refuse to start in a directory whose path holds a backslash (upstream 29d1a16,
+  d62e42b, 1df3a14). **On Windows** backslashes and `C:\` or `C:/` paths are the normal spelling
+  and stay allowed, still confined to the workspace; only a drive-relative `C:name` is refused.
+  This is the fork's own rule: upstream does not support Windows and refuses them all.
+- **Long rescue commands.** Checking a rescue shell command took 131 seconds at 256 KiB on
+  Windows, past the hook's 15-second timeout. Commands longer than 16,384 characters are now
+  refused before they are checked (upstream a9cf066).
+
 ## 2.5.6-brilia.0.1.0 - unreleased (fork)
 
 **Rebuild on upstream v2.5.6.** The fork is rebuilt on upstream 2.5.6 instead of merging 2.5.6

@@ -1,6 +1,6 @@
 {
   "name": "k3",
-  "version": "2.5.6-brilia.0.1.0",
+  "version": "2.5.6-brilia.0.1.1",
   "description": "UNOFFICIAL BRILIA fork of linxule/kimi-plugin-cc, developed and verified on Windows 11, running on macOS and Linux as well. Code questions, independent reviews, bounded fixes, autonomous goals, parallel tasks, and MCP job controls through the local kimi-code CLI and the k3-plugin-cc companion runtime. Not affiliated with Moonshot AI.",
   "author": {
     "name": "BRILIA"

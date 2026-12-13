@@ -34,8 +34,8 @@ export interface CodexSkillSpec {
 }
 
 export const CLAUDE_SURFACE_HASHES: readonly ClaudeSurfaceHash[] = [
-  { path: ".claude-plugin/plugin.json", sha256: "fd85547251b15b0fdb93b26f48534ae32ea3280a393fe740884cc8f052a72dec" },
-  { path: ".claude-plugin/marketplace.json", sha256: "3514bb78953268ff0b5e03004aa64461dadedd801d1a3503e11e719709e762ec" },
+  { path: ".claude-plugin/plugin.json", sha256: "9da37ccc34f0512ca03a702b999f569b1bc491ce7c997c442a5474256f4fd596" },
+  { path: ".claude-plugin/marketplace.json", sha256: "b6b045ba62ce6ddb33b2c0e07fd632e3e5752bb5e4208467fd99adbec5173c1a" },
   { path: ".mcp.json", sha256: "dba1307b22ec1028bed811412f27a96d4889a496ca41fa87280bc756465137c6" },
   { path: "commands/README.md", sha256: "ac4a8949425089b71b476c7d262682561b0930fafa46dc04520380c7cfbd3150" },
   { path: "commands/ask.md", sha256: "8874ec2cbe074e47757712504e79b7092074a494199eae95c8fbb72c6e0570e0" },
