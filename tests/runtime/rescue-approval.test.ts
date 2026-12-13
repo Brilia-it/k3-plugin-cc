@@ -3,7 +3,12 @@ import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { evaluateRescueHookRequest, hasUnsafeShellSyntax } from "../../runtime/rescue-approval.js";
+import {
+  MAX_SHELL_COMMAND_LENGTH,
+  evaluateRescueHookRequest,
+  hasUnsafeShellSyntax,
+  validateShellCommand,
+} from "../../runtime/rescue-approval.js";
 import { cleanupTestPath, createGitRepoFixture, createTestPluginDataRoot } from "../helpers/test-env.js";
 
 // v1.0 cutover note (PR 3):
@@ -226,6 +231,32 @@ describe("evaluateRescueHookRequest", () => {
         await cleanupTestPath(root);
       }
     });
+  });
+
+  // Backported from upstream v3.0.0 (a9cf066, R2-4).
+  describe("Bash command length cap", () => {
+    test(`denies commands longer than ${MAX_SHELL_COMMAND_LENGTH} characters, quickly`, async () => {
+      const root = await createGitRepoFixture("rescue-command-cap");
+      try {
+        expect(MAX_SHELL_COMMAND_LENGTH).toBe(16_384);
+        const atCap = `rg ${"a".repeat(MAX_SHELL_COMMAND_LENGTH - 3)}`;
+        expect(atCap.length).toBe(MAX_SHELL_COMMAND_LENGTH);
+        expect(await evaluateRescueHookRequest(root, "Bash", { command: atCap })).toEqual({ decision: "allow" });
+        const over = `${atCap}a`;
+        expect(await evaluateRescueHookRequest(root, "Bash", { command: over })).toEqual({
+          decision: "deny",
+          reason: `Rescue rejects shell commands longer than ${MAX_SHELL_COMMAND_LENGTH} characters (this one has ${MAX_SHELL_COMMAND_LENGTH + 1}); split the work into shorter commands.`,
+        });
+        expect(validateShellCommand(over).response).toBe("reject");
+        // Brace scanning is quadratic; past the cap it must not run at all.
+        const started = performance.now();
+        const braces = `rg x ${"{".repeat(256 * 1024)}`;
+        expect((await evaluateRescueHookRequest(root, "Bash", { command: braces })).decision).toBe("deny");
+        expect(performance.now() - started).toBeLessThan(500);
+      } finally {
+        await cleanupTestPath(root);
+      }
+    }, 120_000);
   });
 
   // Backported from upstream v3.0.0 (d62e42b, 1df3a14, R2-3). POSIX only, as upstream.

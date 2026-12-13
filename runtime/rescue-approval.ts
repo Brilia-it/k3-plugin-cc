@@ -484,9 +484,23 @@ async function findNearestExistingAncestor(targetDirectory: string): Promise<str
   }
 }
 
+/**
+ * Longest Bash command the policy evaluates. kimi-code treats a hook timeout
+ * as allow, so input size must bound evaluation time: brace-expansion
+ * detection is quadratic, and upstream measured worst cases of about 0.2 s at
+ * this length and 52 s at 256 KiB, past the 15 s hook timeout (upstream
+ * v3.0.0, R2-4).
+ */
+export const MAX_SHELL_COMMAND_LENGTH = 16_384;
+
 export function validateShellCommand(
   command: string,
 ): { response: "approve" } | { response: "reject"; feedback: string } {
+  if (command.length > MAX_SHELL_COMMAND_LENGTH) {
+    return rejectShell(
+      `Rescue rejects shell commands longer than ${MAX_SHELL_COMMAND_LENGTH} characters (this one has ${command.length}); split the work into shorter commands.`,
+    );
+  }
   // shell-quote collapses raw newline/carriage-return separators into adjacent tokens, which
   // hides a second command from per-stage validation (`git status\nrm -rf /` parses as
   // ['git','status','rm','-rf','/']). Reject any line-break characters up front so every
