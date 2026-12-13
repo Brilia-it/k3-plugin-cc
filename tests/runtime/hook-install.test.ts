@@ -10,7 +10,12 @@ import {
   maybeWarnHookMissing,
   verifyHookInstalled,
 } from "../../runtime/hooks/install.js";
-import { buildHookShellCommand } from "../../runtime/hooks/install-paths.js";
+import { buildHookShellCommand, resolveHostId } from "../../runtime/hooks/install-paths.js";
+import {
+  evaluateInstalled,
+  HOOK_TIMEOUT_S,
+  UPSTREAM_DEFAULT_HOOK_TIMEOUT_S,
+} from "../../runtime/hooks/managed-block.js";
 import { cleanupTestPath, createTestPluginDataRoot } from "../helpers/test-env.js";
 
 /**
@@ -942,5 +947,91 @@ describe("formatHookMissingWarning", () => {
     expect(text).toContain("review_gate");
     expect(text).toContain("/k3:setup");
     expect(text).toContain("K3_PLUGIN_CC_SKIP_HOOK_CHECK");
+  });
+});
+
+// Backported from upstream v3.0.0 (8881a31, H2-1). The fork has no
+// hook-timing.ts and no G6 marker-damage tolerance, so the constants come
+// from managed-block.ts and the duplicate-block case refuses on its own.
+describe("H2-1: an entry enforces only when kimi-code waits for the hook's decision", () => {
+  const BEGIN = "# === BEGIN k3-plugin-cc-managed (v1.0.0) ===";
+  const END = "# === END k3-plugin-cc-managed ===";
+  const hookPath = "/opt/k3-timeout-test/dist/hooks/approval-hook.js";
+  const command = canonicalCommandFor(hookPath);
+  const hostId = resolveHostId({}, hookPath);
+  const table = (extra: string[]) =>
+    ["[[hooks]]", 'event = "PreToolUse"', `command = ${JSON.stringify(command)}`, ...extra];
+  const evaluate = (lines: string[]) => evaluateInstalled(lines.join("\n"), command, { hostId });
+
+  test("the installed timeout is inside the timeout kimi-code applies by default", () => {
+    expect(UPSTREAM_DEFAULT_HOOK_TIMEOUT_S).toBe(30);
+    expect(UPSTREAM_DEFAULT_HOOK_TIMEOUT_S).toBeGreaterThanOrEqual(HOOK_TIMEOUT_S);
+    expect(HOOK_TIMEOUT_S).toBe(15);
+  });
+
+  test("a marked block enforces at timeout >= HOOK_TIMEOUT_S or with no key (upstream default)", () => {
+    for (const [extra, installed] of [
+      [[`timeout = ${HOOK_TIMEOUT_S}`], true],
+      [["timeout = 600"], true],
+      [[], true],
+      [[`timeout = ${HOOK_TIMEOUT_S - 1}`], false],
+      [["timeout = 1"], false],
+      [["timeout = 15.5"], false],
+    ] as const) {
+      const result = evaluate([BEGIN, ...table([...extra]), END]);
+      expect([extra, result.installed]).toEqual([extra, installed]);
+      if (!installed) {
+        expect(result.reason).toContain(`timeout = ${extra[0]!.split("= ")[1]}`);
+        expect(result.reason).toContain(`at least ${HOOK_TIMEOUT_S} seconds`);
+        expect(result.reason).toContain("Run /k3:setup");
+        expect(result.timeoutTooShort).toBe(true);
+        expect(result.drift).toBeUndefined();
+      }
+    }
+  });
+
+  test("a short timeout after the END marker binds to the same table and refuses", () => {
+    const result = evaluate([BEGIN, ...table([]), END, "timeout = 1"]);
+    expect(result.installed).toBe(false);
+    expect(result.reason).toContain("timeout = 1");
+  });
+
+  test("a marker-less table counts only with an enforcing timeout", () => {
+    expect(evaluate(table([`timeout = ${HOOK_TIMEOUT_S}`]))).toMatchObject({ installed: true, via: "bare-table" });
+    const short = evaluate(table(["timeout = 1"]));
+    expect(short.installed).toBe(false);
+    expect(short.reason).toContain("timeout = 1");
+    expect(short.timeoutTooShort).toBe(true);
+  });
+
+  test("an earlier same-command entry with a short timeout shadows a clean block (kimi-code runs the first)", () => {
+    for (const shadow of [
+      [...table(["timeout = 1"])],
+      [...table(['matcher = "Bash"', "timeout = 1"])],
+    ]) {
+      const result = evaluate([...shadow, "", BEGIN, ...table([`timeout = ${HOOK_TIMEOUT_S}`]), END]);
+      expect([shadow, result.installed]).toEqual([shadow, false]);
+      expect(result.reason).toContain("timeout = 1");
+    }
+  });
+
+  test("verifyHookInstalled refuses a too-short timeout", async () => {
+    const home = await createTestPluginDataRoot("hook-timeout-short");
+    try {
+      const script = path.join(home, "dist", "hooks", "approval-hook.js");
+      await mkdir(path.dirname(script), { recursive: true });
+      await writeFile(script, "// hook\n", "utf8");
+      const cmd = canonicalCommandFor(script);
+      await writeFile(
+        path.join(home, "config.toml"),
+        [BEGIN, "[[hooks]]", 'event = "PreToolUse"', `command = ${JSON.stringify(cmd)}`, "timeout = 1", END].join("\n"),
+        "utf8",
+      );
+      const status = await verifyHookInstalled({ KIMI_CODE_HOME: home, K3_PLUGIN_CC_HOOK_SCRIPT: script });
+      expect(status.installed).toBe(false);
+      expect(status.reason).toContain("timeout = 1");
+    } finally {
+      await cleanupTestPath(home);
+    }
   });
 });

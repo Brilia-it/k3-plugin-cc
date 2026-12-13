@@ -23,6 +23,8 @@
 //   - `event = "PreToolUse"` is required.
 //   - Exactly one `[[hooks]]` table appears inside the markers.
 //   - The decoded command must equal the canonical expected command byte-for-byte.
+//   - Every PreToolUse entry with that command needs an effective timeout of at
+//     least HOOK_TIMEOUT_S (checked on the whole-file parse).
 
 import { parse as parseToml } from "../vendor/smol-toml/parse.js";
 import {
@@ -31,6 +33,37 @@ import {
   hostIdFromHookCommand,
   isOurApprovalHookCommand,
 } from "./install-paths.js";
+
+// Hook timing, backported from upstream v3.0.0 (8881a31, H2-1), where it lives
+// in hooks/hook-timing.ts. kimi-code reads a hook that runs past its timeout as
+// ALLOW, so an entry counts as enforcing only when kimi-code waits for it.
+
+/** `timeout` (seconds) written into every managed PreToolUse block. */
+export const HOOK_TIMEOUT_S = 15;
+
+/**
+ * kimi-code's timeout (seconds) for a [[hooks]] entry with no `timeout` key:
+ * 30 in every certified source (docs/upstream-compat-audit.md, PreToolUse hook
+ * engine row). Each compat audit re-verifies it.
+ */
+export const UPSTREAM_DEFAULT_HOOK_TIMEOUT_S = 30;
+
+/**
+ * The timeout kimi-code applies to an entry's raw `timeout` value: the
+ * upstream default when absent, the integer itself within upstream's 1-600
+ * schema, otherwise `null` (not provably enforcing).
+ */
+export function effectiveHookTimeoutS(value: unknown): number | null {
+  if (value === undefined) return UPSTREAM_DEFAULT_HOOK_TIMEOUT_S;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 600) return null;
+  return value;
+}
+
+/** True when kimi-code waits at least `HOOK_TIMEOUT_S` for the hook. */
+export function hookTimeoutEnforces(value: unknown): boolean {
+  const effective = effectiveHookTimeoutS(value);
+  return effective !== null && effective >= HOOK_TIMEOUT_S;
+}
 
 export type ManagedBlockState =
   | { kind: "absent" }
@@ -446,6 +479,8 @@ export interface InstalledCheck {
    * request setup explicitly and follow the structured retry protocol.
    */
   drift?: HookCommandDrift;
+  /** Set when the only defect is a timeout kimi-code would not wait out; plain setup rewrites it. */
+  timeoutTooShort?: true;
 }
 
 /** Machine-readable drift classification. See `InstalledCheck.drift`. */
@@ -478,9 +513,9 @@ export interface EvaluateInstalledOptions {
  * True if a parsed `hooks[]` array contains a clean enforcing entry for
  * `expectedCommand`: `event="PreToolUse"`, byte-exact `command`, NO `matcher`
  * (any spelling the parser normalized to the `matcher` key can disable/narrow
- * the hook), and no keys beyond {event,command,timeout} (a stray key is fatal to
- * kimi-code's strict schema). Each host's hook path is distinct, so the command
- * uniquely identifies this host's entry.
+ * the hook), no keys beyond {event,command,timeout} (a stray key is fatal to
+ * kimi-code's strict schema), and a timeout kimi-code waits out. Each host's
+ * hook path is distinct, so the command uniquely identifies this host's entry.
  */
 function countCleanEntries(hooks: unknown, expectedCommand: string): number {
   if (!Array.isArray(hooks)) return 0;
@@ -493,9 +528,49 @@ function countCleanEntries(hooks: unknown, expectedCommand: string): number {
     if (rec.command !== expectedCommand) continue;
     if (Object.prototype.hasOwnProperty.call(rec, "matcher")) continue;
     if (!Object.keys(rec).every((k) => allowedKeys.has(k))) continue;
+    if (!hookTimeoutEnforces(rec.timeout)) continue;
     count += 1;
   }
   return count;
+}
+
+/**
+ * The first PreToolUse entry with this exact command whose timeout kimi-code
+ * would not wait out, in whole-file parse order (a `timeout` after the END
+ * marker binds to the same table). kimi-code runs only the first entry per
+ * command, after matcher filtering, so a short copy anywhere can be the one
+ * that runs and its timeout is read as allow. `null` when every copy enforces
+ * or the file does not parse; parse failures already fail closed elsewhere.
+ */
+export function findShortHookTimeout(
+  contents: string,
+  expectedCommand: string,
+): { timeout: unknown } | null {
+  let parsed: unknown;
+  try {
+    parsed = parseToml(contents);
+  } catch {
+    return null;
+  }
+  const hooks = (parsed as Record<string, unknown> | null)?.hooks;
+  if (!Array.isArray(hooks)) return null;
+  for (const entry of hooks) {
+    if (entry === null || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    if (rec.event !== "PreToolUse" || rec.command !== expectedCommand) continue;
+    if (!hookTimeoutEnforces(rec.timeout)) return { timeout: rec.timeout };
+  }
+  return null;
+}
+
+/** `timeout = <value>` as written, for diagnoses. */
+export function describeHookTimeout(timeout: unknown): string {
+  const shown = typeof timeout === "number" || typeof timeout === "bigint" ? String(timeout) : JSON.stringify(timeout);
+  return `timeout = ${shown}`;
+}
+
+export function hookTimeoutReason(timeout: unknown): string {
+  return `this host's hook entry has ${describeHookTimeout(timeout)}; kimi-code reads a hook that runs past its timeout as allow, so the entry needs a timeout of at least ${HOOK_TIMEOUT_S} seconds. Run /k3:setup to rewrite it; setup leaves the config unchanged and names any copy it cannot rewrite.`;
 }
 
 function hooksArrayHasCleanEntry(hooks: unknown, expectedCommand: string): boolean {
@@ -558,7 +633,15 @@ export function evaluateInstalled(
   opts: EvaluateInstalledOptions,
 ): InstalledCheck {
   const { state } = parseManagedBlock(contents, opts.hostId);
+  const shortTimeout = findShortHookTimeout(contents, expectedCommand);
+  const timeoutRefusal = (): InstalledCheck => ({
+    installed: false,
+    reason: hookTimeoutReason(shortTimeout!.timeout),
+    state,
+    timeoutTooShort: true,
+  });
   if (state.kind === "absent") {
+    if (shortTimeout !== null) return timeoutRefusal();
     // kimi-code config rewrites drop comments but leave hook tables intact. In
     // the absent state only, accept a marker-less table that is exactly this
     // host's clean enforcing hook: markers are not the security boundary, the
@@ -627,6 +710,7 @@ export function evaluateInstalled(
       drift: classifyHookCommandDrift(state.commandPath, expectedCommand),
     };
   }
+  if (shortTimeout !== null) return timeoutRefusal();
   if (!foundHookEntryIsClean(contents, expectedCommand)) {
     return {
       installed: false,

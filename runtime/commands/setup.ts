@@ -60,9 +60,12 @@ import {
 } from "../hooks/install-paths.js";
 import {
   decodeManagedCommandLine,
+  describeHookTimeout,
   effectiveHost,
   evaluateInstalled,
+  findShortHookTimeout,
   findUnmanagedApprovalHookBlocks,
+  HOOK_TIMEOUT_S,
   markerCommentLines,
   MARKERS,
   ORPHAN_MARKER_REMEDY,
@@ -104,7 +107,8 @@ import { parse as parseToml } from "../vendor/smol-toml/parse.js";
 
 const BEGIN_MARKER_PREFIX = "# === BEGIN k3-plugin-cc-managed";
 
-const DEFAULT_HOOK_TIMEOUT_S = 15;
+// One constant with the verifier, so the written and the required timeout cannot drift.
+const DEFAULT_HOOK_TIMEOUT_S = HOOK_TIMEOUT_S;
 
 // Probe timing. The direct script probe is local and fast; allow 5s for
 // node startup on cold CI runners. The shell probe adds /bin/sh fork
@@ -555,13 +559,16 @@ async function runInstall(
     // Prune only this host's orphaned marker-less entries before computing
     // splice line numbers. Another host's marker-less table may be its live hook
     // after a config rewrite strips comments, so it must remain untouched.
+    const shortBefore = findShortHookTimeout(legacyBrand.stripped, expectedCommand);
     const { pruned, count: prunedCount, commands: prunedCommands } =
       pruneOrphanApprovalHooks(legacyBrand.stripped, hostId, expectedCommand);
     const existing = pruned;
     if (prunedCount > 0) {
       const readorned = prunedCommands.includes(expectedCommand);
       warnings.push(
-        readorned
+        readorned && shortBefore !== null
+          ? `Re-adorned this host's managed-block markers: replaced the bare hook table with a freshly marked block (${prunedCount} table(s) refreshed).`
+          : readorned
           ? `Re-adorned this host's managed-block markers: kimi-code rewrites its config on login/settings changes and strips all comments (markers included), leaving the hook enforcing but unmarked. Replaced the bare hook table with a freshly marked block (${prunedCount} table(s) refreshed). Enforcement was never interrupted.`
           : `Pruned ${prunedCount} stale marker-less k3-plugin-cc hook block(s) left by this host's earlier installs. This is a cleanup — your active hook is unaffected.`,
       );
@@ -611,6 +618,23 @@ async function runInstall(
       ? spliceBlock(existing, state.beginLine, state.endLine, block, lineEnding)
       : insertBlockNearManagedBlocks(existing, blocks, block, lineEnding);
     await assertKimiHookSetValid(next, configPath, "setup.install", context.env);
+    // Setup rewrites only its own block and prunable tables. Any other copy of
+    // this command (e.g. one with a matcher) can be the entry kimi-code runs
+    // (upstream v3.0.0, 8881a31).
+    const shortAfter = findShortHookTimeout(next, expectedCommand);
+    if (shortAfter !== null) {
+      throw new RuntimeError(
+        "SETUP_INVALID_HOOKS_CONFIG",
+        `kimi-code config at ${configPath} has another [[hooks]] entry with this host's hook command and ${describeHookTimeout(shortAfter.timeout)}; kimi-code runs only one entry per command and reads a hook that runs past its timeout as allow. Remove that entry before rerunning /k3:setup; the existing config was left unchanged.`,
+        "setup.install",
+        { details: { configPath, timeout: describeHookTimeout(shortAfter.timeout) } },
+      );
+    }
+    if (shortBefore !== null) {
+      warnings.push(
+        `Rewrote this host's hook entry from ${describeHookTimeout(shortBefore.timeout)} to timeout = ${HOOK_TIMEOUT_S}: kimi-code reads a hook that runs past its timeout as allow, so the earlier entry did not reliably enforce.`,
+      );
+    }
 
     const blockWritten = next !== original;
     if (blockWritten) await writeConfigAtomic(configPath, next);
@@ -772,7 +796,9 @@ async function runCheck(
     return {
       action: "check",
       summary:
-        installedCheck.state.kind === "absent"
+        installedCheck.timeoutTooShort === true
+          ? `k3-plugin-cc PreToolUse hook in ${configPath} does not enforce: ${installedCheck.reason}`
+          : installedCheck.state.kind === "absent"
           ? `k3-plugin-cc managed block is NOT installed in ${configPath}.`
           : `k3-plugin-cc managed block is present but invalid: ${installedCheck.reason}.`,
       configPath,
@@ -784,7 +810,9 @@ async function runCheck(
       warnings,
       reviewGateEnabled,
       nextStep:
-        installedCheck.state.kind === "absent"
+        installedCheck.timeoutTooShort === true
+          ? "Run /k3:setup (without --check) to rewrite the hook timeout."
+          : installedCheck.state.kind === "absent"
           ? "Run /k3:setup (without --check) to install the managed block."
           : installedCheck.state.kind === "orphan"
             ? ORPHAN_MARKER_REMEDY

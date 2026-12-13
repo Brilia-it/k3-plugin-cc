@@ -176,7 +176,7 @@ export const DECLARED_DIVERGENT = Object.freeze({
     "upstream's DSH hook path is not ours (no DSH here); upstream's install tree is not ours; tests of the Windows quoting and path normalisation",
   // Behaviour: Windows (T02 row 3).
   "runtime/commands/setup.ts":
-    "Windows: the shell probe runs through cmd.exe instead of reporting a skipped check as passed; classifyProbeExit names the cause. Every platform: migration of the pre-0.6 hook blocks, data directory and variable names (T02 rows 8, 9); --check --probe-model (T02 row 20)",
+    "Windows: the shell probe runs through cmd.exe instead of reporting a skipped check as passed; classifyProbeExit names the cause. Every platform: migration of the pre-0.6 hook blocks, data directory and variable names (T02 rows 8, 9); --check --probe-model (T02 row 20). Security backport from v3.0.0: --check fails on a hook timeout kimi-code would not wait out, setup rewrites its own entry and refuses unchanged when a short copy it cannot prune remains (upstream 8881a31)",
   "tests/runtime/setup-shell-probe.test.ts": "added: tests of classifyProbeExit (NOTICE 3)",
   "tests/manual/enforcement-matrix.mjs": "added: manual Windows enforcement matrix, not run in CI (T02 row 4)",
   "tests/manual/coexistence-smoke.mjs": "added: manual smoke, upstream v2.5.6 and this fork side by side, hook blocks and MCP servers (T02 row 36)",
@@ -309,6 +309,12 @@ export const DECLARED_DIVERGENT = Object.freeze({
     "security backport from v3.0.0: .git matched in any letter case or with trailing dots/spaces on native writes and Bash.cwd, an existing leaf compared under its realpath, an uninspectable target denied instead of throwing (upstream edcc785)",
   "tests/runtime/rescue-approval.test.ts":
     "security backport from v3.0.0: tests of the .git alias denials (upstream edcc785); the Bash.cwd cases skip on Windows, where `.Git.` is the `.git` file itself",
+  "runtime/hooks/managed-block.ts":
+    "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8)",
+  "tests/runtime/hook-install.test.ts":
+    "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have",
+  "tests/runtime/setup.test.ts":
+    "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8)",
 });
 
 // Upstream files this fork deliberately does not carry. Keys are paths in
