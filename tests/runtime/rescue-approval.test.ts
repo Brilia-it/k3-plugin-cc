@@ -142,6 +142,92 @@ describe("evaluateRescueHookRequest", () => {
     });
   });
 
+  // Backported from upstream v3.0.0 (29d1a16, R-1). Upstream refuses every
+  // backslash and drive letter because it does not support Windows. On Windows
+  // they are the native spelling, read alike by Node's win32 resolver and by
+  // kimi-code's pathe, so there only a leading ~, NUL, a URL scheme and a
+  // drive-relative `X:name` are refused.
+  describe("path spellings kimi-code can resolve differently", () => {
+    const isWindows = process.platform === "win32";
+    const everywhere: { tool: string; input: Record<string, unknown> }[] = [
+      { tool: "Write", input: { path: "~/.zshrc-probe" } },
+      { tool: "Write", input: { path: "~" } },
+      { tool: "Write", input: { path: "~other/x" } },
+      { tool: "Write", input: { path: "c:x" } },
+      { tool: "MultiEdit", input: { path: "kimi-file:///tmp/x" } },
+      { tool: "Write", input: { path: "file:///tmp/x" } },
+      { tool: "Write", input: { path: "a\0b" } },
+      { tool: "Write", input: { file_path: "~/.zshrc-probe" } },
+      { tool: "Write", input: { path: "notes/ok.txt", file_path: "~/.zshrc-probe" } },
+      { tool: "Bash", input: { command: "ls", cwd: "~" } },
+      { tool: "Bash", input: { command: "ls", cwd: "sub\0" } },
+    ];
+    const posixOnly: { tool: string; input: Record<string, unknown> }[] = [
+      { tool: "Write", input: { path: "\\tmp\\probe.txt" } },
+      { tool: "Write", input: { path: "\\\\host\\share\\x" } },
+      { tool: "Edit", input: { path: "notes\\x.txt" } },
+      { tool: "Write", input: { path: "C:/x" } },
+      { tool: "Bash", input: { command: "ls", cwd: "\\tmp" } },
+      { tool: "Bash", input: { command: "ls", cwd: "C:/" } },
+    ];
+    const spellingDenied = isWindows ? everywhere : [...everywhere, ...posixOnly];
+
+    test.each(spellingDenied)("denies $tool $input", async ({ tool, input }) => {
+      const root = await createGitRepoFixture("rescue-spelling");
+      try {
+        await mkdir(path.join(root, "sub"), { recursive: true });
+        expect(await evaluateRescueHookRequest(root, tool, input)).toEqual({
+          decision: "deny",
+          reason: expect.stringContaining("can resolve differently in kimi-code"),
+        });
+      } finally {
+        await cleanupTestPath(root);
+      }
+    });
+
+    const spellingAllowed: { tool: string; input: Record<string, unknown> }[] = [
+      { tool: "Write", input: { path: "notes/a~b.txt" } },
+      { tool: "Write", input: { path: "ab:c.txt" } },
+      { tool: "Write", input: { path: "<root>/notes/x.txt" } },
+      { tool: "Bash", input: { command: "ls", cwd: "sub" } },
+      ...(isWindows
+        ? [
+            { tool: "Write", input: { path: "notes\\x.txt" } },
+            { tool: "Write", input: { path: "<root>\\notes\\x.txt" } },
+            { tool: "Bash", input: { command: "ls", cwd: "<root>\\sub" } },
+          ]
+        : []),
+    ];
+
+    test.each(spellingAllowed)("allows $tool $input", async ({ tool, input }) => {
+      const root = await createGitRepoFixture("rescue-spelling");
+      try {
+        await mkdir(path.join(root, "sub"), { recursive: true });
+        const filled = Object.fromEntries(
+          Object.entries(input).map(([key, value]) => [key, String(value).replace("<root>", root)]),
+        );
+        expect(await evaluateRescueHookRequest(root, tool, filled)).toEqual({ decision: "allow" });
+      } finally {
+        await cleanupTestPath(root);
+      }
+    });
+
+    // The Windows exemption is a decision of this fork, so its edges are pinned:
+    // a backslash or drive path that leaves the workspace is still refused by
+    // the containment check that follows.
+    test.skipIf(!isWindows)("on Windows a native spelling outside the workspace is still denied", async () => {
+      const root = await createGitRepoFixture("rescue-spelling");
+      try {
+        for (const outside of ["C:\\Windows\\probe.txt", "C:/Windows/probe.txt", "..\\..\\probe.txt", "\\\\host\\share\\x"]) {
+          const decision = await evaluateRescueHookRequest(root, "Write", { path: outside });
+          expect([outside, decision.decision]).toEqual([outside, "deny"]);
+        }
+      } finally {
+        await cleanupTestPath(root);
+      }
+    });
+  });
+
   describe("Bash cwd confinement", () => {
     const cases: { name: string; input: { command: string; cwd?: unknown }; reason?: string }[] = [
       { name: "absent cwd", input: { command: "bun test" } },
@@ -164,7 +250,8 @@ describe("evaluateRescueHookRequest", () => {
       { name: "numeric cwd", input: { command: "bun test", cwd: 42 }, reason: "Bash cwd" },
       { name: "null cwd", input: { command: "bun test", cwd: null }, reason: "Bash cwd" },
       { name: "empty cwd", input: { command: "bun test", cwd: "" }, reason: "non-empty string" },
-      { name: "filesystem error", input: { command: "bun test", cwd: "sub\0" }, reason: "cannot inspect Bash cwd" },
+      { name: "filesystem error", input: { command: "bun test", cwd: "file.txt/x" }, reason: "cannot inspect Bash cwd" },
+      { name: "NUL spelling", input: { command: "bun test", cwd: "sub\0" }, reason: "can resolve differently in kimi-code" },
       { name: "command rejection after valid cwd", input: { command: "rm -rf x", cwd: "sub" }, reason: "rm" },
       { name: "cwd rejection before command policy", input: { command: "rm -rf x", cwd: "../escape" }, reason: "Bash cwd" },
     ];

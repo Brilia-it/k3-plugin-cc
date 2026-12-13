@@ -306,9 +306,9 @@ export const DECLARED_DIVERGENT = Object.freeze({
   // Security: fixes upstream shipped in v3.0.0, backported onto the 2.5.6 line
   // without the 3.0.0 command renames or policy changes (K31, 2.5.6-brilia.0.1.1).
   "runtime/rescue-approval.ts":
-    "security backport from v3.0.0: .git matched in any letter case or with trailing dots/spaces on native writes and Bash.cwd, an existing leaf compared under its realpath, an uninspectable target denied instead of throwing (upstream edcc785)",
+    "security backport from v3.0.0: .git matched in any letter case or with trailing dots/spaces on native writes and Bash.cwd, an existing leaf compared under its realpath, an uninspectable target denied instead of throwing (upstream edcc785); Write/Edit/MultiEdit paths and Bash.cwd refuse spellings kimi-code resolves differently (upstream 29d1a16), except that on Windows backslashes and X:\\ or X:/ are native and allowed, only ~, NUL, URL schemes and drive-relative X:name refused (fork decision)",
   "tests/runtime/rescue-approval.test.ts":
-    "security backport from v3.0.0: tests of the .git alias denials (upstream edcc785); the Bash.cwd cases skip on Windows, where `.Git.` is the `.git` file itself",
+    "security backport from v3.0.0: tests of the .git alias denials (upstream edcc785); the Bash.cwd cases skip on Windows, where `.Git.` is the `.git` file itself; tests of the path spelling denials (upstream 29d1a16), split by platform for the Windows exemption",
   "runtime/hooks/managed-block.ts":
     "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8)",
   "tests/runtime/hook-install.test.ts":

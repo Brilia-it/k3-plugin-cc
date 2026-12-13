@@ -212,6 +212,8 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
             if (typeof cwd !== "string" || cwd.length === 0) {
                 return { decision: "deny", reason: "rescue requires Bash cwd to be a non-empty string" };
             }
+            if (hasAmbiguousPathSpelling(cwd))
+                return ambiguousPathDenial(cwd, root);
             try {
                 const outcome = await checkApprovedDirectory(root, cwd);
                 if (outcome === "symlink") {
@@ -232,6 +234,14 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
         return result.response === "approve"
             ? { decision: "allow" }
             : { decision: "deny", reason: result.feedback ?? "rescue rejected the shell command" };
+    }
+    if (toolName === "Write" || toolName === "Edit" || toolName === "MultiEdit") {
+        for (const key of ["path", "file_path"]) {
+            const candidate = isObject(toolInput) ? toolInput[key] : undefined;
+            if (typeof candidate === "string" && hasAmbiguousPathSpelling(candidate)) {
+                return ambiguousPathDenial(candidate, root);
+            }
+        }
     }
     if (toolName === "Write" || toolName === "Edit") {
         const filePath = extractFilePath(toolInput);
@@ -256,6 +266,38 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
     return {
         decision: "deny",
         reason: `rescue does not allow tool "${toolName}" — only Bash, Write, Edit, MultiEdit (with allowlist checks) and read-only tools are permitted.`,
+    };
+}
+/**
+ * kimi-code resolves tool paths with `pathe` after home expansion: `~/x` is
+ * `<home>/x`, backslashes become `/`, and `\x`, `\\host\share` and `C:/x`
+ * count as absolute. On POSIX Node's `path` reads all of these as relative
+ * names inside the workspace, so the two resolvers can disagree about which
+ * file is written: refuse every such spelling (upstream v3.0.0, R-1).
+ *
+ * BRILIA fork, Windows: backslashes, `X:\` and `X:/` are the native spelling
+ * and Node's win32 resolver reads them as pathe does, so refusing them would
+ * refuse every Windows path Kimi writes. There only the spellings the two
+ * still disagree on are refused: a leading `~`, NUL, a URL scheme (two or
+ * more letters, so `C://x` stays a drive path) and a drive-relative `X:name`.
+ * Containment is then checked by checkApprovedPath as on every platform.
+ */
+function hasAmbiguousPathSpelling(candidate) {
+    if (candidate.includes("\0") || candidate.startsWith("~"))
+        return true;
+    if (process.platform === "win32") {
+        return /^[A-Za-z]:(?![\\/])/.test(candidate) || /^[A-Za-z][A-Za-z0-9+.-]+:\/\//.test(candidate);
+    }
+    return (candidate.includes("\\") ||
+        /^[A-Za-z]:/.test(candidate) ||
+        /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(candidate));
+}
+function ambiguousPathDenial(candidate, root) {
+    const plain = process.platform === "win32" ? "a plain path" : "a plain POSIX path";
+    return {
+        decision: "deny",
+        reason: `rescue rejects the path ${JSON.stringify(candidate)}: a backslash, leading ~, drive letter, NUL or URL ` +
+            `scheme can resolve differently in kimi-code; use ${plain} under ${root}`,
     };
 }
 // A target the hook cannot inspect is denied with a reason instead of
