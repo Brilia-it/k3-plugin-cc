@@ -20,6 +20,7 @@ import {
 } from "./kimi-engine.js";
 import { assertPrefixArgsSafe } from "./kimi-command.js";
 import { resolveKimiHome } from "./kimi-home.js";
+import { backslashWorkspacePath } from "./rescue-approval.js";
 import { assertNativeV2Preflight } from "./native-v2-preflight.js";
 import { parseVersionLine } from "./kimi-version-probe.js";
 import {
@@ -227,6 +228,10 @@ export async function runCliPrompt(opts: CliClientOptions): Promise<CliClientRes
       "cli-client.pre-spawn",
       { details: { command_label: opts.commandLabel } },
     );
+  }
+
+  if (opts.commandLabel === "rescue" || opts.commandLabel === "swarm-write") {
+    assertWorkspaceSpellable(opts.commandLabel, [opts.cwd, opts.trustedWorkspaceRoot], "cli-client.pre-spawn");
   }
 
   // The master experimental flag enables v2-only features (tower, subagent
@@ -1117,6 +1122,27 @@ export type CliClientEnvironmentOptions = Pick<
   CliClientOptions,
   "cwd" | "env" | "executionPlan" | "thinkingEffort" | "commandLabel" | "swarmMaxConcurrency" | "trustedWorkspaceRoot"
 >;
+
+/**
+ * Write confinement compares Node paths with kimi-code's `pathe` paths; a
+ * literal backslash in the run directory or trusted root is a separator to
+ * pathe only, so the two would name different directories (upstream v3.0.0,
+ * R2-3). POSIX only, see backslashWorkspacePath.
+ */
+export function assertWorkspaceSpellable(
+  commandLabel: string,
+  paths: readonly (string | undefined)[],
+  stage: string,
+): void {
+  const slashed = backslashWorkspacePath(paths);
+  if (slashed === undefined) return;
+  throw new RuntimeError(
+    "CLI_TRUSTED_WORKSPACE_ROOT_INVALID",
+    `Refusing ${commandLabel}: write confinement cannot use ${slashed}: it contains a backslash, which kimi-code reads as a path separator. Run from a directory whose path has no backslash.`,
+    stage,
+    { details: { command_label: commandLabel, path: slashed } },
+  );
+}
 
 export function buildKimiCliEnvironment(opts: CliClientEnvironmentOptions): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...opts.env };

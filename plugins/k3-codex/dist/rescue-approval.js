@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { access, lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "./vendor/shell-quote/index.js";
@@ -189,6 +190,13 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
     if (RESCUE_READ_ONLY_TOOLS.has(toolName)) {
         return { decision: "allow" };
     }
+    // The spelling is judged before and after resolution: the given root is
+    // refused even where realpath cannot resolve a backslash path (upstream
+    // v3.0.0, R2-3). POSIX only: on Windows a backslash is the separator.
+    const posix = process.platform !== "win32";
+    if (posix && workspaceRoot.includes("\\")) {
+        return { decision: "deny", reason: backslashRootReason(workspaceRoot, toolName) };
+    }
     let root;
     try {
         root = await realpath(workspaceRoot);
@@ -198,6 +206,9 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
             decision: "deny",
             reason: `rescue cannot resolve workspace root: ${err.message}`,
         };
+    }
+    if (posix && root.includes("\\")) {
+        return { decision: "deny", reason: backslashRootReason(root, toolName) };
     }
     if (toolName === "Bash") {
         const command = extractBashCommand(toolInput);
@@ -267,6 +278,35 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
         decision: "deny",
         reason: `rescue does not allow tool "${toolName}" — only Bash, Write, Edit, MultiEdit (with allowlist checks) and read-only tools are permitted.`,
     };
+}
+/**
+ * The first of `paths` (or its realpath) that holds a literal backslash on a
+ * POSIX host. kimi-code resolves its work dir with `pathe`, which reads `\` as
+ * a separator, so even a relative file name would land elsewhere (upstream
+ * v3.0.0, R2-3).
+ */
+export function backslashWorkspacePath(paths) {
+    if (process.platform === "win32")
+        return undefined;
+    for (const candidate of paths) {
+        if (candidate === undefined)
+            continue;
+        if (candidate.includes("\\"))
+            return candidate;
+        try {
+            const real = realpathSync.native(candidate);
+            if (real.includes("\\"))
+                return real;
+        }
+        catch {
+            // A missing directory fails later at spawn; only spelling is judged here.
+        }
+    }
+    return undefined;
+}
+export function backslashRootReason(root, toolName) {
+    return (`k3-plugin-cc safety hook: writes cannot be confined to ${root}: it contains a backslash, ` +
+        `which kimi-code reads as a path separator; tool "${toolName}" denied.`);
 }
 /**
  * kimi-code resolves tool paths with `pathe` after home expansion: `~/x` is

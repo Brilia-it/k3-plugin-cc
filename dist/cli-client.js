@@ -13,6 +13,7 @@ import { RuntimeError, formatError } from "./errors.js";
 import { assertNoUnsafeExperimentalSelector, assertExecutionPlanMatchesSpawn, } from "./kimi-engine.js";
 import { assertPrefixArgsSafe } from "./kimi-command.js";
 import { resolveKimiHome } from "./kimi-home.js";
+import { backslashWorkspacePath } from "./rescue-approval.js";
 import { assertNativeV2Preflight } from "./native-v2-preflight.js";
 import { parseVersionLine } from "./kimi-version-probe.js";
 import { StreamJsonParser, extractSessionIdFromStderr, } from "./stream-json.js";
@@ -47,6 +48,9 @@ export async function runCliPrompt(opts) {
     if ((opts.commandLabel === "rescue" || opts.commandLabel === "swarm-write") &&
         !opts.trustedWorkspaceRoot) {
         throw new RuntimeError("CLI_TRUSTED_WORKSPACE_ROOT_MISSING", `Refusing ${opts.commandLabel}: write-capable plugin launches require a plugin-owned trusted workspace root.`, "cli-client.pre-spawn", { details: { command_label: opts.commandLabel } });
+    }
+    if (opts.commandLabel === "rescue" || opts.commandLabel === "swarm-write") {
+        assertWorkspaceSpellable(opts.commandLabel, [opts.cwd, opts.trustedWorkspaceRoot], "cli-client.pre-spawn");
     }
     // The master experimental flag enables v2-only features (tower, subagent
     // fork) outside the certified no-plan profile. Refuse it at the final
@@ -805,6 +809,18 @@ function buildArgs(opts) {
     // additional flags.
     args.push("-p", opts.prompt);
     return args;
+}
+/**
+ * Write confinement compares Node paths with kimi-code's `pathe` paths; a
+ * literal backslash in the run directory or trusted root is a separator to
+ * pathe only, so the two would name different directories (upstream v3.0.0,
+ * R2-3). POSIX only, see backslashWorkspacePath.
+ */
+export function assertWorkspaceSpellable(commandLabel, paths, stage) {
+    const slashed = backslashWorkspacePath(paths);
+    if (slashed === undefined)
+        return;
+    throw new RuntimeError("CLI_TRUSTED_WORKSPACE_ROOT_INVALID", `Refusing ${commandLabel}: write confinement cannot use ${slashed}: it contains a backslash, which kimi-code reads as a path separator. Run from a directory whose path has no backslash.`, stage, { details: { command_label: commandLabel, path: slashed } });
 }
 export function buildKimiCliEnvironment(opts) {
     const env = { ...opts.env };

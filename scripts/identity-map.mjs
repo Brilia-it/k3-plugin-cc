@@ -306,9 +306,19 @@ export const DECLARED_DIVERGENT = Object.freeze({
   // Security: fixes upstream shipped in v3.0.0, backported onto the 2.5.6 line
   // without the 3.0.0 command renames or policy changes (K31, 2.5.6-brilia.0.1.1).
   "runtime/rescue-approval.ts":
-    "security backport from v3.0.0: .git matched in any letter case or with trailing dots/spaces on native writes and Bash.cwd, an existing leaf compared under its realpath, an uninspectable target denied instead of throwing (upstream edcc785); Write/Edit/MultiEdit paths and Bash.cwd refuse spellings kimi-code resolves differently (upstream 29d1a16), except that on Windows backslashes and X:\\ or X:/ are native and allowed, only ~, NUL, URL schemes and drive-relative X:name refused (fork decision)",
+    "security backport from v3.0.0: .git matched in any letter case or with trailing dots/spaces on native writes and Bash.cwd, an existing leaf compared under its realpath, an uninspectable target denied instead of throwing (upstream edcc785); Write/Edit/MultiEdit paths and Bash.cwd refuse spellings kimi-code resolves differently (upstream 29d1a16), except that on Windows backslashes and X:\\ or X:/ are native and allowed, only ~, NUL, URL schemes and drive-relative X:name refused (fork decision); on POSIX a trusted root whose spelling or realpath holds a backslash denies every tool (upstream d62e42b, 1df3a14)",
   "tests/runtime/rescue-approval.test.ts":
-    "security backport from v3.0.0: tests of the .git alias denials (upstream edcc785); the Bash.cwd cases skip on Windows, where `.Git.` is the `.git` file itself; tests of the path spelling denials (upstream 29d1a16), split by platform for the Windows exemption",
+    "security backport from v3.0.0: tests of the .git alias denials (upstream edcc785); the Bash.cwd cases skip on Windows, where `.Git.` is the `.git` file itself; tests of the path spelling denials (upstream 29d1a16), split by platform for the Windows exemption; test of the backslash trusted root (upstream d62e42b, 1df3a14)",
+  "runtime/cli-client.ts":
+    "security backport from v3.0.0: rescue and swarm-write refuse to launch on POSIX when the run directory or trusted root holds a backslash, CLI_TRUSTED_WORKSPACE_ROOT_INVALID (upstream d62e42b)",
+  "runtime/swarm-activation.ts":
+    "security backport from v3.0.0: swarm-write refuses to launch on POSIX when the run directory or trusted root holds a backslash (upstream d62e42b)",
+  "runtime/hooks/approval-policy.ts":
+    "security backport from v3.0.0: the rescue and swarm-write labels deny every tool on POSIX when the trusted root holds a backslash (upstream d62e42b)",
+  "tests/runtime/cli-client.test.ts": "security backport from v3.0.0: launch refusal on a backslash workspace (upstream d62e42b)",
+  "tests/runtime/swarm-activation.test.ts": "security backport from v3.0.0: swarm-write refusal on a backslash workspace (upstream d62e42b)",
+  "tests/runtime/approval-policy.test.ts":
+    "security backport from v3.0.0: hook denial on a backslash trusted root (upstream d62e42b), skipped on Windows where the rule does not apply",
   "runtime/hooks/managed-block.ts":
     "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8)",
   "tests/runtime/hook-install.test.ts":

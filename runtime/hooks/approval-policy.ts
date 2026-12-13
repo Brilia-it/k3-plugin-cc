@@ -216,6 +216,8 @@ export function decideHookOutcomePure(
       // K3_PLUGIN_CC_WORKSPACE_ROOT, never the payload cwd, so an in-process
       // subagent cannot move the trust boundary or forge its root. A missing
       // root fails closed for writes.
+      const slashed = backslashRootDenial(ctx.trustedWorkspaceRoot, toolName);
+      if (slashed !== undefined) return slashed;
       if (READ_ONLY_TOOLS.has(toolName) || toolName === AGENT_SWARM_TOOL) {
         return { decision: "allow" };
       }
@@ -233,6 +235,8 @@ export function decideHookOutcomePure(
     }
 
     case "rescue": {
+      const slashed = backslashRootDenial(ctx.trustedWorkspaceRoot, toolName);
+      if (slashed !== undefined) return slashed;
       const workspaceRoot =
         typeof ctx.trustedWorkspaceRoot === "string" ? ctx.trustedWorkspaceRoot : "";
       if (workspaceRoot.length === 0) {
@@ -264,6 +268,23 @@ export function decideHookOutcomePure(
           `k3-plugin-cc safety hook: unrecognized command label "${label}"; tool "${toolName}" denied as a safety default.`,
       };
   }
+}
+
+/**
+ * kimi-code resolves its work dir with `pathe`, which reads a literal `\` as a
+ * separator, so a write-label root holding one names a different directory to
+ * kimi than to this hook. Every tool is denied; the launcher refuses such a
+ * root before spawn, so reaching here means the environment was altered
+ * (upstream v3.0.0, R2-3). POSIX only: on Windows a backslash is the separator.
+ */
+function backslashRootDenial(root: unknown, toolName: string): HookDecision | undefined {
+  if (process.platform === "win32" || typeof root !== "string" || !root.includes("\\")) return undefined;
+  return {
+    decision: "deny",
+    reason:
+      `k3-plugin-cc safety hook: writes cannot be confined to ${root}: it contains a backslash, ` +
+      `which kimi-code reads as a path separator; tool "${toolName}" denied.`,
+  };
 }
 
 function denyReadOnlyMessage(label: string, toolName: string): string {

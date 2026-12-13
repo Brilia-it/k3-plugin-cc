@@ -228,6 +228,34 @@ describe("evaluateRescueHookRequest", () => {
     });
   });
 
+  // Backported from upstream v3.0.0 (d62e42b, 1df3a14, R2-3). POSIX only, as upstream.
+  describe("a trusted root whose realpath contains a backslash", () => {
+    const posixOnly = process.platform === "win32" ? test.skip : test;
+    posixOnly("denies every write-capable tool and keeps a plain root working", async () => {
+      const fixture = await mkdtemp(path.join(os.tmpdir(), "rescue-backslash-root-"));
+      try {
+        const slashed = path.join(fixture, "a\\b");
+        await mkdir(slashed);
+        await symlink(slashed, path.join(fixture, "plain-link"));
+        await mkdir(path.join(fixture, "plain"));
+        for (const [tool, input] of [["Write", { path: "x.txt" }], ["Bash", { command: "ls" }]] as const) {
+          expect(await evaluateRescueHookRequest(slashed, tool, input)).toEqual({
+            decision: "deny",
+            reason: expect.stringContaining("contains a backslash, which kimi-code reads as a path separator"),
+          });
+          // Through a link the backslash appears only after resolution. Bun on
+          // Linux cannot resolve such a path at all; both outcomes deny.
+          const viaLink = await evaluateRescueHookRequest(path.join(fixture, "plain-link"), tool, input);
+          expect(viaLink.decision).toBe("deny");
+          expect(viaLink.reason).toMatch(/contains a backslash, which kimi-code reads as a path separator|rescue cannot resolve workspace root/);
+        }
+        expect(await evaluateRescueHookRequest(path.join(fixture, "plain"), "Write", { path: "x.txt" })).toEqual({ decision: "allow" });
+      } finally {
+        await cleanupTestPath(fixture);
+      }
+    });
+  });
+
   describe("Bash cwd confinement", () => {
     const cases: { name: string; input: { command: string; cwd?: unknown }; reason?: string }[] = [
       { name: "absent cwd", input: { command: "bun test" } },
