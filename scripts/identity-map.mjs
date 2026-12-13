@@ -303,6 +303,12 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "docs/safety.md": "no DeepSeek Harness host",
   "runtime/README.md": "no DeepSeek Harness host",
   "scripts/README.md": "no DeepSeek Harness scripts or surfaces",
+  // Security: fixes upstream shipped in v3.0.0, backported onto the 2.5.6 line
+  // without the 3.0.0 command renames or policy changes (K31, 2.5.6-brilia.0.1.1).
+  "runtime/rescue-approval.ts":
+    "security backport from v3.0.0: .git matched in any letter case or with trailing dots/spaces on native writes and Bash.cwd, an existing leaf compared under its realpath, an uninspectable target denied instead of throwing (upstream edcc785)",
+  "tests/runtime/rescue-approval.test.ts":
+    "security backport from v3.0.0: tests of the .git alias denials (upstream edcc785); the Bash.cwd cases skip on Windows, where `.Git.` is the `.git` file itself",
 });
 
 // Upstream files this fork deliberately does not carry. Keys are paths in

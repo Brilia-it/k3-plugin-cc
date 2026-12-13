@@ -241,7 +241,7 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
                 reason: `rescue cannot evaluate ${toolName} input with no path field`,
             };
         }
-        return pathDecision(await checkApprovedPath(root, filePath), filePath);
+        return inspectedPathDecision(root, filePath);
     }
     if (toolName === "MultiEdit") {
         const filePath = extractFilePath(toolInput);
@@ -251,12 +251,25 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
                 reason: "rescue cannot evaluate MultiEdit input with no path field",
             };
         }
-        return pathDecision(await checkApprovedPath(root, filePath), filePath);
+        return inspectedPathDecision(root, filePath);
     }
     return {
         decision: "deny",
         reason: `rescue does not allow tool "${toolName}" — only Bash, Write, Edit, MultiEdit (with allowlist checks) and read-only tools are permitted.`,
     };
+}
+// A target the hook cannot inspect is denied with a reason instead of
+// throwing: kimi-code reads a crashed hook as allow (upstream v3.0.0, R2-2).
+async function inspectedPathDecision(root, filePath) {
+    try {
+        return pathDecision(await checkApprovedPath(root, filePath), filePath);
+    }
+    catch (err) {
+        return {
+            decision: "deny",
+            reason: `rescue cannot inspect ${filePath} (outside the workspace, inside .git or unreadable): ${err.message}`,
+        };
+    }
 }
 function pathDecision(outcome, filePath) {
     if (outcome === "allow")
@@ -305,14 +318,18 @@ export async function checkApprovedPath(workspaceRoot, rawTargetPath) {
     if (targetStats?.isSymbolicLink()) {
         return "symlink";
     }
-    const nearestExistingAncestor = await findNearestExistingAncestor(path.dirname(absoluteTarget));
-    const ancestorRealPath = await realpath(nearestExistingAncestor);
-    const candidatePath = path.resolve(ancestorRealPath, path.relative(nearestExistingAncestor, absoluteTarget));
-    const relativeToRoot = path.relative(workspaceRoot, candidatePath);
-    return (isWithin(workspaceRoot, candidatePath) &&
-        !relativeToRoot.split(path.sep).includes(".git"))
-        ? "allow"
-        : "reject";
+    // An existing leaf is canonicalised too, so a case or short-name alias of
+    // `.git` is compared under its on-disk name (upstream v3.0.0, R2-2).
+    let candidatePath;
+    if (targetStats !== null) {
+        candidatePath = await realpath(absoluteTarget);
+    }
+    else {
+        const nearestExistingAncestor = await findNearestExistingAncestor(path.dirname(absoluteTarget));
+        const ancestorRealPath = await realpath(nearestExistingAncestor);
+        candidatePath = path.resolve(ancestorRealPath, path.relative(nearestExistingAncestor, absoluteTarget));
+    }
+    return isWithinWorkspaceOutsideAnyGit(workspaceRoot, candidatePath) ? "allow" : "reject";
 }
 async function checkApprovedDirectory(workspaceRoot, rawCwd) {
     const candidate = path.resolve(workspaceRoot, rawCwd);
@@ -322,10 +339,7 @@ async function checkApprovedDirectory(workspaceRoot, rawCwd) {
     if (!stats?.isDirectory())
         return "missing";
     const resolved = await realpath(candidate);
-    return isWithin(workspaceRoot, resolved) &&
-        !path.relative(workspaceRoot, resolved).split(path.sep).includes(".git")
-        ? "allow"
-        : "reject";
+    return isWithinWorkspaceOutsideAnyGit(workspaceRoot, resolved) ? "allow" : "reject";
 }
 async function statIfExists(targetPath) {
     try {
@@ -859,6 +873,15 @@ export function validatePackageManagerCommand(command, args) {
 }
 function isWithin(root, target) {
     return target === root || target.startsWith(`${root}${path.sep}`);
+}
+// Case-insensitive, trailing-dot/space tolerant: case-insensitive and Windows
+// filesystems open `.GIT` or `.git.` as the repository's `.git`
+// (upstream v3.0.0, R2-2).
+function isGitName(segment) {
+    return segment.replace(/[. ]+$/, "").toLowerCase() === ".git";
+}
+function isWithinWorkspaceOutsideAnyGit(root, target) {
+    return isWithin(root, target) && !path.relative(root, target).split(path.sep).some(isGitName);
 }
 function rejectShell(feedback) {
     return { response: "reject", feedback };
