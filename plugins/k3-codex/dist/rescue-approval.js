@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { access, lstat, realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "./vendor/shell-quote/index.js";
 // Tool-owned output flags write without shell redirection and therefore bypass
@@ -223,8 +223,9 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
             if (typeof cwd !== "string" || cwd.length === 0) {
                 return { decision: "deny", reason: "rescue requires Bash cwd to be a non-empty string" };
             }
-            if (hasAmbiguousPathSpelling(cwd))
-                return ambiguousPathDenial(cwd, root);
+            const cwdProblem = pathSpellingProblem(cwd, root);
+            if (cwdProblem !== null)
+                return ambiguousPathDenial(cwd, root, cwdProblem);
             try {
                 const outcome = await checkApprovedDirectory(root, cwd);
                 if (outcome === "symlink") {
@@ -249,9 +250,9 @@ export async function evaluateRescueHookRequest(workspaceRoot, toolName, toolInp
     if (toolName === "Write" || toolName === "Edit" || toolName === "MultiEdit") {
         for (const key of ["path", "file_path"]) {
             const candidate = isObject(toolInput) ? toolInput[key] : undefined;
-            if (typeof candidate === "string" && hasAmbiguousPathSpelling(candidate)) {
-                return ambiguousPathDenial(candidate, root);
-            }
+            const problem = typeof candidate === "string" ? pathSpellingProblem(candidate, root) : null;
+            if (problem !== null)
+                return ambiguousPathDenial(candidate, root, problem);
         }
     }
     if (toolName === "Write" || toolName === "Edit") {
@@ -309,35 +310,107 @@ export function backslashRootReason(root, toolName) {
         `which kimi-code reads as a path separator; tool "${toolName}" denied.`);
 }
 /**
+ * Why a path the model supplied is refused before containment, or `null`.
+ *
  * kimi-code resolves tool paths with `pathe` after home expansion: `~/x` is
  * `<home>/x`, backslashes become `/`, and `\x`, `\\host\share` and `C:/x`
  * count as absolute. On POSIX Node's `path` reads all of these as relative
  * names inside the workspace, so the two resolvers can disagree about which
  * file is written: refuse every such spelling (upstream v3.0.0, R-1).
  *
- * BRILIA fork, Windows: backslashes, `X:\` and `X:/` are the native spelling
- * and Node's win32 resolver reads them as pathe does, so refusing them would
- * refuse every Windows path Kimi writes. There only the spellings the two
- * still disagree on are refused: a leading `~`, NUL, a URL scheme (two or
- * more letters, so `C://x` stays a drive path) and a drive-relative `X:name`.
- * Containment is then checked by checkApprovedPath as on every platform.
+ * Windows (BRILIA fork decision): refusing every backslash and drive letter
+ * would refuse every path Kimi writes there, so a strict grammar applies
+ * instead, see windowsPathSpellingProblem. Containment is then checked by
+ * checkApprovedPath as on every platform.
  */
-function hasAmbiguousPathSpelling(candidate) {
-    if (candidate.includes("\0") || candidate.startsWith("~"))
-        return true;
-    if (process.platform === "win32") {
-        return /^[A-Za-z]:(?![\\/])/.test(candidate) || /^[A-Za-z][A-Za-z0-9+.-]+:\/\//.test(candidate);
-    }
-    return (candidate.includes("\\") ||
+function pathSpellingProblem(candidate, root) {
+    if (process.platform === "win32")
+        return windowsPathSpellingProblem(candidate, root);
+    if (candidate.includes("\0") ||
+        candidate.startsWith("~") ||
+        candidate.includes("\\") ||
         /^[A-Za-z]:/.test(candidate) ||
-        /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(candidate));
+        /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(candidate)) {
+        return "a backslash, leading ~, drive letter, NUL or URL scheme";
+    }
+    return null;
 }
-function ambiguousPathDenial(candidate, root) {
-    const plain = process.platform === "win32" ? "a plain path" : "a plain POSIX path";
+// DOS device names Windows opens as devices in any directory, with or without
+// an extension: COM and LPT take 0-9 and the superscript digits 1-3.
+const WINDOWS_DEVICE_NAMES = new Set([
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    ...["COM", "LPT"].flatMap((stem) => [..."0123456789", "\u00b9", "\u00b2", "\u00b3"].map((digit) => `${stem}${digit}`)),
+]);
+/**
+ * The Windows grammar for Write/Edit/MultiEdit paths and Bash.cwd, judged as
+ * pure string work so every host can test it. Allowed: a relative path, or an
+ * absolute `X:\...` / `X:/...` whose drive is the workspace drive (letter
+ * case ignored). Everything Node's win32 resolver, kimi-code's pathe and
+ * kimi's shell bridge may read differently, or Windows may open as another
+ * file, is refused:
+ *
+ * - control characters, NUL included;
+ * - a leading pair of separators of either kind (UNC and `\\?\` device paths);
+ * - a leading separator without a drive (kimi's shell bridge reads Bash.cwd
+ *   `/d` as `D:/`, Node as `<drive>:\d`);
+ * - a drive-relative `X:name`, and a drive other than the workspace drive;
+ * - a `:` after the drive prefix (alternate data streams, URL schemes);
+ * - `~` in the forms kimi-code expands (`~`, `~/...`, `~\...`);
+ * - a `..` component;
+ * - a character Win32 does not allow in a name (`<>"|?*`);
+ * - a name ending in a dot or space, which Windows trims (the component `.`
+ *   alone is a no-op and allowed);
+ * - a DOS device name, in any letter case and with any extension.
+ *
+ * 8.3 short names are not matched here: checkApprovedPath compares the
+ * canonical (realpath) target, which spells them out.
+ */
+export function windowsPathSpellingProblem(candidate, workspaceRoot) {
+    if (/[\u0000-\u001f\u007f]/.test(candidate))
+        return "a control character";
+    const isSeparator = (char) => char === "\\" || char === "/";
+    if (isSeparator(candidate[0]) && isSeparator(candidate[1]))
+        return "a UNC or device path";
+    if (isSeparator(candidate[0]))
+        return "a path rooted without a drive letter";
+    let rest = candidate;
+    const drive = /^([A-Za-z]):/.exec(candidate);
+    if (drive !== null) {
+        if (!isSeparator(candidate[2]))
+            return "a drive-relative X:name path";
+        const workspaceDrive = /^([A-Za-z]):/.exec(workspaceRoot);
+        if (workspaceDrive === null || workspaceDrive[1].toUpperCase() !== drive[1].toUpperCase()) {
+            return "a path on another drive than the workspace";
+        }
+        rest = candidate.slice(2);
+    }
+    if (rest.includes(":"))
+        return "a colon after the drive prefix (stream or URL scheme)";
+    if (candidate === "~" || /^~[\\/]/.test(candidate))
+        return "a home directory path (~)";
+    for (const component of rest.split(/[\\/]/)) {
+        if (component === "" || component === ".")
+            continue;
+        if (component === "..")
+            return "a .. component";
+        if (/[<>"|?*]/.test(component))
+            return "a character Windows does not allow in a name";
+        if (/[. ]$/.test(component))
+            return "a name with a trailing dot or space, which Windows trims";
+        const base = component.split(".")[0].replace(/ +$/, "").toUpperCase();
+        if (WINDOWS_DEVICE_NAMES.has(base))
+            return "a DOS device name";
+    }
+    return null;
+}
+function ambiguousPathDenial(candidate, root, problem) {
+    const plain = process.platform === "win32"
+        ? "a relative path, or an absolute path on the workspace drive,"
+        : "a plain POSIX path";
     return {
         decision: "deny",
-        reason: `rescue rejects the path ${JSON.stringify(candidate)}: a backslash, leading ~, drive letter, NUL or URL ` +
-            `scheme can resolve differently in kimi-code; use ${plain} under ${root}`,
+        reason: `rescue rejects the path ${JSON.stringify(candidate)}: ${problem} can resolve differently in kimi-code; ` +
+            `use ${plain} under ${root}`,
     };
 }
 // A target the hook cannot inspect is denied with a reason instead of
@@ -413,9 +486,19 @@ export async function checkApprovedPath(workspaceRoot, rawTargetPath) {
         const ancestorRealPath = await realpath(nearestExistingAncestor);
         candidatePath = path.resolve(ancestorRealPath, path.relative(nearestExistingAncestor, absoluteTarget));
     }
+    if (suppliedPathNamesGit(workspaceRoot, absoluteTarget))
+        return "reject";
     if (!isWithinWorkspaceOutsideAnyGit(workspaceRoot, candidatePath))
         return "reject";
     return isHardLinkedFile(targetStats) ? "hardlink" : "allow";
+}
+/**
+ * `.git` is judged on the path as supplied as well as on the resolved one: a
+ * link named `.git` that points elsewhere resolves to a plain directory, but
+ * kimi-code and git still reach it through `.git`.
+ */
+function suppliedPathNamesGit(workspaceRoot, absoluteTarget) {
+    return path.relative(workspaceRoot, absoluteTarget).split(path.sep).some(isGitName);
 }
 /**
  * A regular file with more than one link may share its inode with a file
@@ -433,6 +516,8 @@ async function checkApprovedDirectory(workspaceRoot, rawCwd) {
         return "symlink";
     if (!stats?.isDirectory())
         return "missing";
+    if (suppliedPathNamesGit(workspaceRoot, candidate))
+        return "reject";
     const resolved = await realpath(candidate);
     return isWithinWorkspaceOutsideAnyGit(workspaceRoot, resolved) ? "allow" : "reject";
 }
@@ -447,18 +532,24 @@ async function statIfExists(targetPath) {
         throw error;
     }
 }
+// Only real absence moves the walk up. Any other inspection error (a denied
+// lookup, a name too long, an unreadable reparse point) is thrown, and the
+// caller denies: kimi-code reads a hook that cannot decide as allow, so the
+// walk must never skip past a directory it could not inspect.
 async function findNearestExistingAncestor(targetDirectory) {
     let candidate = targetDirectory;
     while (true) {
         try {
-            await access(candidate);
+            await lstat(candidate);
             return candidate;
         }
-        catch {
+        catch (error) {
+            const code = error.code;
+            if (code !== "ENOENT" && code !== "ENOTDIR")
+                throw error;
             const parent = path.dirname(candidate);
-            if (parent === candidate) {
-                return candidate;
-            }
+            if (parent === candidate)
+                throw error;
             candidate = parent;
         }
     }
@@ -978,7 +1069,22 @@ export function validatePackageManagerCommand(command, args) {
     };
 }
 function isWithin(root, target) {
-    return target === root || target.startsWith(`${root}${path.sep}`);
+    return isPathWithin(root, target);
+}
+/**
+ * True when `target` is `root` or below it. A root that already ends in a
+ * separator (a drive root `C:\`, or `/`) takes no second one, and on win32 the
+ * drive letter is compared case-insensitively; the rest of the path is
+ * compared as written, since NTFS directories can be case-sensitive.
+ */
+export function isPathWithin(root, target, p = path) {
+    const normalizeDrive = (value) => p.sep === "\\" && /^[a-z]:/.test(value) ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+    const base = normalizeDrive(root);
+    const candidate = normalizeDrive(target);
+    if (candidate === base)
+        return true;
+    const prefix = base.endsWith(p.sep) ? base : `${base}${p.sep}`;
+    return candidate.startsWith(prefix);
 }
 // Case-insensitive, trailing-dot/space tolerant: case-insensitive and Windows
 // filesystems open `.GIT` or `.git.` as the repository's `.git`

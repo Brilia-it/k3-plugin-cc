@@ -7,7 +7,9 @@ import {
   MAX_SHELL_COMMAND_LENGTH,
   evaluateRescueHookRequest,
   hasUnsafeShellSyntax,
+  isPathWithin,
   validateShellCommand,
+  windowsPathSpellingProblem,
 } from "../../runtime/rescue-approval.js";
 import { cleanupTestPath, createGitRepoFixture, createTestPluginDataRoot } from "../helpers/test-env.js";
 
@@ -149,15 +151,14 @@ describe("evaluateRescueHookRequest", () => {
 
   // Backported from upstream v3.0.0 (29d1a16, R-1). Upstream refuses every
   // backslash and drive letter because it does not support Windows. On Windows
-  // they are the native spelling, read alike by Node's win32 resolver and by
-  // kimi-code's pathe, so there only a leading ~, NUL, a URL scheme and a
-  // drive-relative `X:name` are refused.
+  // the fork keeps a strict grammar instead (windowsPathSpellingProblem): a
+  // relative path, or `X:\` / `X:/` on the workspace drive, with no `..`,
+  // no stream colon, no device name and no name Windows would trim.
   describe("path spellings kimi-code can resolve differently", () => {
     const isWindows = process.platform === "win32";
     const everywhere: { tool: string; input: Record<string, unknown> }[] = [
       { tool: "Write", input: { path: "~/.zshrc-probe" } },
       { tool: "Write", input: { path: "~" } },
-      { tool: "Write", input: { path: "~other/x" } },
       { tool: "Write", input: { path: "c:x" } },
       { tool: "MultiEdit", input: { path: "kimi-file:///tmp/x" } },
       { tool: "Write", input: { path: "file:///tmp/x" } },
@@ -166,16 +167,30 @@ describe("evaluateRescueHookRequest", () => {
       { tool: "Write", input: { path: "notes/ok.txt", file_path: "~/.zshrc-probe" } },
       { tool: "Bash", input: { command: "ls", cwd: "~" } },
       { tool: "Bash", input: { command: "ls", cwd: "sub\0" } },
-    ];
-    const posixOnly: { tool: string; input: Record<string, unknown> }[] = [
       { tool: "Write", input: { path: "\\tmp\\probe.txt" } },
       { tool: "Write", input: { path: "\\\\host\\share\\x" } },
+      { tool: "Bash", input: { command: "ls", cwd: "\\tmp" } },
+    ];
+    const posixOnly: { tool: string; input: Record<string, unknown> }[] = [
+      { tool: "Write", input: { path: "~other/x" } },
       { tool: "Edit", input: { path: "notes\\x.txt" } },
       { tool: "Write", input: { path: "C:/x" } },
-      { tool: "Bash", input: { command: "ls", cwd: "\\tmp" } },
       { tool: "Bash", input: { command: "ls", cwd: "C:/" } },
     ];
-    const spellingDenied = isWindows ? everywhere : [...everywhere, ...posixOnly];
+    // kimi's shell bridge reads Bash.cwd `/d` as D:/, Node as <drive>:\d.
+    const windowsOnly: { tool: string; input: Record<string, unknown> }[] = [
+      { tool: "Bash", input: { command: "ls", cwd: "/d" } },
+      { tool: "Bash", input: { command: "ls", cwd: "//host/share" } },
+      { tool: "Write", input: { path: "/tmp/probe.txt" } },
+      { tool: "Write", input: { path: "ab:c.txt" } },
+      { tool: "Write", input: { path: "notes\\x.txt:stream" } },
+      { tool: "Write", input: { path: "sub\\..\\x.txt" } },
+      { tool: "Write", input: { path: "CON.txt" } },
+      { tool: "Write", input: { path: "sub\\x.txt." } },
+      { tool: "Edit", input: { path: "a|b.txt" } },
+      { tool: "Bash", input: { command: "ls", cwd: "sub " } },
+    ];
+    const spellingDenied = isWindows ? [...everywhere, ...windowsOnly] : [...everywhere, ...posixOnly];
 
     test.each(spellingDenied)("denies $tool $input", async ({ tool, input }) => {
       const root = await createGitRepoFixture("rescue-spelling");
@@ -192,24 +207,33 @@ describe("evaluateRescueHookRequest", () => {
 
     const spellingAllowed: { tool: string; input: Record<string, unknown> }[] = [
       { tool: "Write", input: { path: "notes/a~b.txt" } },
-      { tool: "Write", input: { path: "ab:c.txt" } },
       { tool: "Write", input: { path: "<root>/notes/x.txt" } },
       { tool: "Bash", input: { command: "ls", cwd: "sub" } },
+      { tool: "Bash", input: { command: "ls", cwd: "." } },
+      { tool: "Bash", input: { command: "ls", cwd: "./sub" } },
       ...(isWindows
         ? [
             { tool: "Write", input: { path: "notes\\x.txt" } },
+            { tool: "Write", input: { path: "~notes.md" } },
+            { tool: "Write", input: { path: ".\\notes\\x.txt" } },
             { tool: "Write", input: { path: "<root>\\notes\\x.txt" } },
+            { tool: "Write", input: { path: "<lower-drive-root>\\notes\\x.txt" } },
             { tool: "Bash", input: { command: "ls", cwd: "<root>\\sub" } },
+            { tool: "Bash", input: { command: "ls", cwd: ".\\sub" } },
           ]
-        : []),
+        : [{ tool: "Write", input: { path: "ab:c.txt" } }]),
     ];
 
     test.each(spellingAllowed)("allows $tool $input", async ({ tool, input }) => {
       const root = await createGitRepoFixture("rescue-spelling");
       try {
         await mkdir(path.join(root, "sub"), { recursive: true });
+        const lowerDriveRoot = root.charAt(0).toLowerCase() + root.slice(1);
         const filled = Object.fromEntries(
-          Object.entries(input).map(([key, value]) => [key, String(value).replace("<root>", root)]),
+          Object.entries(input).map(([key, value]) => [
+            key,
+            String(value).replace("<root>", root).replace("<lower-drive-root>", lowerDriveRoot),
+          ]),
         );
         expect(await evaluateRescueHookRequest(root, tool, filled)).toEqual({ decision: "allow" });
       } finally {
@@ -217,13 +241,21 @@ describe("evaluateRescueHookRequest", () => {
       }
     });
 
-    // The Windows exemption is a decision of this fork, so its edges are pinned:
-    // a backslash or drive path that leaves the workspace is still refused by
-    // the containment check that follows.
+    // The Windows grammar is a decision of this fork, so its edges are pinned:
+    // a drive path that leaves the workspace is still refused by the
+    // containment check that follows.
     test.skipIf(!isWindows)("on Windows a native spelling outside the workspace is still denied", async () => {
       const root = await createGitRepoFixture("rescue-spelling");
       try {
-        for (const outside of ["C:\\Windows\\probe.txt", "C:/Windows/probe.txt", "..\\..\\probe.txt", "\\\\host\\share\\x"]) {
+        const drive = root.charAt(0);
+        const other = drive.toUpperCase() === "Z" ? "Y" : "Z";
+        for (const outside of [
+          `${drive}:\\Windows\\probe.txt`,
+          `${drive}:/Windows/probe.txt`,
+          `${other}:\\probe.txt`,
+          "..\\..\\probe.txt",
+          "\\\\host\\share\\x",
+        ]) {
           const decision = await evaluateRescueHookRequest(root, "Write", { path: outside });
           expect([outside, decision.decision]).toEqual([outside, "deny"]);
         }
@@ -231,6 +263,132 @@ describe("evaluateRescueHookRequest", () => {
         await cleanupTestPath(root);
       }
     });
+  });
+
+  // The Windows grammar is pure string work, so it is pinned on every host:
+  // Linux CI checks the rule the Windows hook applies.
+  describe("windowsPathSpellingProblem (fork decision)", () => {
+    const root = "C:\\work\\repo";
+    test.each([
+      "notes\\x.txt",
+      "notes/x.txt",
+      "C:\\work\\repo\\a.txt",
+      "c:/work/repo/a.txt",
+      "C:\\other\\a.txt",
+      "~notes.md",
+      "a~b.txt",
+      "report~2.txt",
+      ".",
+      ".\\src",
+      "./src/a.ts",
+      "sub\\.\\x.txt",
+      ".git\\config",
+      "CONSOLE.txt",
+      "COM10",
+      "lpt",
+      "x".repeat(300),
+    ])("allows %j", (candidate) => {
+      expect(windowsPathSpellingProblem(candidate, root)).toBeNull();
+    });
+
+    test.each([
+      ["\\\\host\\share\\x", "UNC"],
+      ["//host/share/x", "UNC"],
+      ["\\/host/share", "UNC"],
+      ["/\\host", "UNC"],
+      ["\\\\?\\C:\\work\\repo\\a.txt", "UNC"],
+      ["/d", "drive"],
+      ["/", "drive"],
+      ["\\tmp\\x", "drive"],
+      ["C:name", "drive-relative"],
+      ["c:", "drive-relative"],
+      ["D:\\x", "another drive"],
+      ["d:/work/repo/a.txt", "another drive"],
+      ["..", ".."],
+      ["..\\x", ".."],
+      ["a/../b", ".."],
+      ["a:b", "drive-relative"],
+      ["ab:c", "colon"],
+      ["C:\\work\\repo\\a.txt:stream", "colon"],
+      ["notes\\a.txt::$DATA", "colon"],
+      ["file:///x", "colon"],
+      ["~", "home"],
+      ["~/x", "home"],
+      ["~\\x", "home"],
+      ["a\0b", "control"],
+      ["a\u0001b", "control"],
+      ["a\tb", "control"],
+      ["a\u007fb", "control"],
+      ["a<b", "character"],
+      ["a>b", "character"],
+      ['a"b', "character"],
+      ["a|b", "character"],
+      ["a?b", "character"],
+      ["a*b", "character"],
+      ["foo.", "trailing"],
+      ["foo ", "trailing"],
+      ["sub. \\x", "trailing"],
+      [".git.", "trailing"],
+      ["...", "trailing"],
+      ["CON", "device"],
+      ["con.txt", "device"],
+      ["Nul", "device"],
+      ["aux .txt", "device"],
+      ["sub\\PRN.log", "device"],
+      ["com1", "device"],
+      ["COM0.log", "device"],
+      ["LPT9", "device"],
+      ["lpt\u00b9", "device"],
+      ["COM\u00b3.txt", "device"],
+      ["com\u00b2", "device"],
+    ])("refuses %j (%s)", (candidate, kind) => {
+      expect(windowsPathSpellingProblem(candidate, root)).toContain(kind);
+    });
+
+    test("compares the drive letter case-insensitively, and allows no drive under a UNC workspace", () => {
+      expect(windowsPathSpellingProblem("c:\\work\\repo\\a.txt", "C:\\work\\repo")).toBeNull();
+      expect(windowsPathSpellingProblem("C:\\work\\repo\\a.txt", "c:\\work\\repo")).toBeNull();
+      expect(windowsPathSpellingProblem("C:\\a.txt", "\\\\server\\share\\repo")).toContain("another drive");
+      expect(windowsPathSpellingProblem("notes\\a.txt", "\\\\server\\share\\repo")).toBeNull();
+    });
+  });
+
+  describe("containment under a drive or filesystem root", () => {
+    test("a workspace at the root of a drive contains its children", () => {
+      expect(isPathWithin("C:\\", "C:\\src\\a.ts", path.win32)).toBe(true);
+      expect(isPathWithin("C:\\", "C:\\", path.win32)).toBe(true);
+      expect(isPathWithin("C:\\", "D:\\a.ts", path.win32)).toBe(false);
+      expect(isPathWithin("/", "/src/a.ts", path.posix)).toBe(true);
+      expect(isPathWithin("C:\\work", "C:\\work\\a.ts", path.win32)).toBe(true);
+      expect(isPathWithin("C:\\work", "C:\\workshop\\a.ts", path.win32)).toBe(false);
+      expect(isPathWithin("C:\\work", "c:\\work\\a.ts", path.win32)).toBe(true);
+    });
+  });
+
+  // `.git` is judged on the path as supplied and as resolved: a link named
+  // `.git` that points elsewhere in the workspace resolves to a plain
+  // directory, but kimi-code and git still reach it through `.git`. A
+  // junction needs no privileges on Windows; on POSIX the type is ignored.
+  test("a .git component in the supplied path is refused even when it resolves elsewhere", async () => {
+    const root = await createGitRepoFixture("rescue-git-supplied");
+    try {
+      await mkdir(path.join(root, "x"), { recursive: true });
+      await mkdir(path.join(root, "other"), { recursive: true });
+      await symlink(path.join(root, "other"), path.join(root, "x", ".git"), "junction");
+      for (const tool of ["Write", "Edit", "MultiEdit"]) {
+        expect(await evaluateRescueHookRequest(root, tool, { path: "x/.git/config" })).toEqual({
+          decision: "deny",
+          reason: expect.stringContaining("inside .git"),
+        });
+      }
+      expect(await evaluateRescueHookRequest(root, "Bash", { command: "ls", cwd: "x/.git" })).toEqual({
+        decision: "deny",
+        reason: expect.stringContaining("Bash cwd"),
+      });
+      expect(await evaluateRescueHookRequest(root, "Write", { path: "other/config" })).toEqual({ decision: "allow" });
+    } finally {
+      await cleanupTestPath(root);
+    }
   });
 
   // Backported from upstream v3.0.0 (a9cf066, R2-4).
