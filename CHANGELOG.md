@@ -29,12 +29,31 @@ the 3.0.0 command renames or policy changes. Each one has a test that failed bef
   kimi-code 2.7.3). A leading `~`, NUL and URL schemes are now
   refused everywhere; on macOS and Linux also any backslash and drive letter, and rescue and
   swarm-write refuse to start in a directory whose path holds a backslash (upstream 29d1a16,
-  d62e42b, 1df3a14). **On Windows** backslashes and `C:\` or `C:/` paths are the normal spelling
-  and stay allowed, still confined to the workspace; only a drive-relative `C:name` is refused.
-  This is the fork's own rule: upstream does not support Windows and refuses them all.
+  d62e42b, 1df3a14). **On Windows** a strict rule applies instead, the fork's own: upstream does
+  not support Windows and refuses every backslash and drive letter. Allowed are a relative path,
+  or `C:\...` / `C:/...` on the workspace drive; refused are UNC and device paths (`\\` or `//`),
+  a path starting with `/` or `\` without a drive (kimi-code reads `Bash.cwd` `/d` as `D:/`), a
+  drive-relative `C:name`, another drive, `..`, a `:` after the drive, `~` and `~/...`, control
+  and invalid characters, a name ending in a dot or space, and device names such as `CON` or
+  `nul.txt`. `.git` is checked on the path as written and as resolved, a lookup error while
+  resolving now refuses instead of being skipped, and a workspace at the root of a drive
+  accepts its own files.
 - **Long rescue commands.** Checking a rescue shell command took 131 seconds at 256 KiB on
   Windows, past the hook's 15-second timeout. Commands longer than 16,384 characters are now
   refused before they are checked (upstream a9cf066).
+- **A slow hook denies instead of allowing.** kimi-code reads a hook that times out as allow,
+  and the hook's own timer covered only the reading of its input. A plugin call that has not
+  been decided within 10 seconds is now denied (upstream 98ec944).
+- **Hard links.** A file in the workspace hard-linked to a file outside it, or inside `.git`,
+  passed every path check. Write, Edit and MultiEdit now refuse a file with more than one link
+  (upstream 1399325; the 2.5.6 shell policy has no `cp`, so only these tools carry it).
+- **Fixes to the backport itself, after review.** setup's warning about a rewritten timeout
+  quoted the old value: a string came out verbatim and an array of large integers crashed the
+  warning; a value that is not an integer is now described, never quoted. A timeout line after
+  the END marker now gets its own refusal message. pursue's goal tools skipped the
+  backslash-workspace refusal on macOS and Linux. `recover-swarm --apply` on a session recorded
+  before that refusal could stop before capturing its patch; the refusal now applies to
+  activation only.
 
 ## 2.5.6-brilia.0.1.0 - unreleased (fork)
 
