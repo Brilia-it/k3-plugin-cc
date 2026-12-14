@@ -1642,7 +1642,12 @@ describe("H2-1: setup checks and repairs the hook's upstream timeout", () => {
     const check = await runSetup(["--check"], makeContext(env));
     expect(check.probe).toBe("failed");
     expect(check.probeError).toContain("timeout = 1");
-    await expect(runSetup([], makeContext(env))).rejects.toMatchObject({ code: "SETUP_INVALID_HOOKS_CONFIG" });
+    // The trailing key stays bound to the rewritten block's table, so the new
+    // block is invalid; the diagnosis names that cause and its remedy.
+    await expect(runSetup([], makeContext(env))).rejects.toMatchObject({
+      code: "SETUP_INVALID_HOOKS_CONFIG",
+      message: expect.stringContaining("after this host's END marker"),
+    });
     expect(await readFile(configPath, "utf8")).toBe(trailing);
   });
 
