@@ -43,14 +43,24 @@ the 3.0.0 command renames or policy changes. Each one has a test that failed bef
   refused before they are checked (upstream a9cf066).
 - **A slow hook denies instead of allowing.** kimi-code reads a hook that times out as allow,
   and the hook's own timer covered only the reading of its input. A plugin call that has not
-  been decided within 10 seconds is now denied (upstream 98ec944).
+  been decided within 8 seconds of the hook process starting is now denied (upstream 98ec944
+  uses 10 s). The deadline is armed before the policy code loads, and the time is checked
+  again before every allow, so a hook stuck in synchronous work also ends in a deny. A
+  lowercase spelling of the test-only delay variable is scrubbed too.
+- **Shell commands that wrote through a side door.** GNU tools and git accept a shortened long
+  option as the full one, so `sort --out=FILE` wrote FILE and `git grep --open=sh` ran a
+  command. `head`, `tail`, `wc`, `sort` and `uniq` now accept only their full read-only long
+  options, and git refuses shortened forms of its write and execute options. `git status` and
+  `git diff` rewrote the index inside `.git`; they are now accepted only as
+  `git --no-optional-locks status` and `git -c diff.autoRefreshIndex=false diff`, the spellings
+  that do not write.
 - **Hard links.** A file in the workspace hard-linked to a file outside it, or inside `.git`,
   passed every path check. Write, Edit and MultiEdit now refuse a file with more than one link
   (upstream 1399325; the 2.5.6 shell policy has no `cp`, so only these tools carry it).
 - **Fixes to the backport itself, after review.** setup's warning about a rewritten timeout
   quoted the old value: a string came out verbatim and an array of large integers crashed the
   warning; a value that is not an integer is now described, never quoted. A timeout line after
-  the END marker now gets its own refusal message. pursue's goal tools skipped the
+  the END marker, in any TOML spelling, now gets its own refusal message. pursue's goal tools skipped the
   backslash-workspace refusal on macOS and Linux. `recover-swarm --apply` on a session recorded
   before that refusal could stop before capturing its patch; the refusal now applies to
   activation only.
