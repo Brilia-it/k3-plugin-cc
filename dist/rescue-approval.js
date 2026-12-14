@@ -356,6 +356,8 @@ async function inspectedPathDecision(root, filePath) {
 function pathDecision(outcome, filePath) {
     if (outcome === "allow")
         return { decision: "allow" };
+    if (outcome === "hardlink")
+        return { decision: "deny", reason: `${HARD_LINK_REASON}: ${filePath}` };
     if (outcome === "symlink") {
         return {
             decision: "deny",
@@ -411,8 +413,19 @@ export async function checkApprovedPath(workspaceRoot, rawTargetPath) {
         const ancestorRealPath = await realpath(nearestExistingAncestor);
         candidatePath = path.resolve(ancestorRealPath, path.relative(nearestExistingAncestor, absoluteTarget));
     }
-    return isWithinWorkspaceOutsideAnyGit(workspaceRoot, candidatePath) ? "allow" : "reject";
+    if (!isWithinWorkspaceOutsideAnyGit(workspaceRoot, candidatePath))
+        return "reject";
+    return isHardLinkedFile(targetStats) ? "hardlink" : "allow";
 }
+/**
+ * A regular file with more than one link may share its inode with a file
+ * outside the workspace or inside .git (hard-linked package caches), and
+ * writing it in place changes that file too (upstream v3.0.0, 1399325, R-3).
+ */
+function isHardLinkedFile(stats) {
+    return stats !== null && stats.isFile() && stats.nlink > 1;
+}
+const HARD_LINK_REASON = "rescue does not write through hard links";
 async function checkApprovedDirectory(workspaceRoot, rawCwd) {
     const candidate = path.resolve(workspaceRoot, rawCwd);
     const stats = await statIfExists(candidate);

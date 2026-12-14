@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -361,6 +361,33 @@ describe("evaluateRescueHookRequest", () => {
         await cleanupTestPath(root);
       }
     });
+  });
+
+  // Backported from upstream v3.0.0 (1399325, R-3). The 2.5.6 line has no
+  // cp/mv/rm file operations in the shell policy, so only the native write
+  // tools are covered. Hard links need no privileges on NTFS, so this runs on
+  // every platform.
+  test("refuses writes through a hard-linked file and keeps plain writes", async () => {
+    const fixture = await mkdtemp(path.join(os.tmpdir(), "rescue-hard-link-"));
+    const root = path.join(fixture, "workspace");
+    const outside = path.join(fixture, "outside");
+    try {
+      await mkdir(path.join(root, "hdir"), { recursive: true });
+      await mkdir(outside, { recursive: true });
+      await writeFile(path.join(outside, "victim.txt"), "victim");
+      await writeFile(path.join(root, "a.txt"), "plain");
+      await link(path.join(outside, "victim.txt"), path.join(root, "hard.txt"));
+      await link(path.join(outside, "victim.txt"), path.join(root, "hdir", "a.txt"));
+      const hardLink = { decision: "deny" as const, reason: expect.stringContaining("rescue does not write through hard links") };
+      for (const tool of ["Write", "Edit", "MultiEdit"]) {
+        expect(await evaluateRescueHookRequest(root, tool, { path: "hard.txt" })).toEqual(hardLink);
+        expect(await evaluateRescueHookRequest(root, tool, { path: path.join(root, "hdir", "a.txt") })).toEqual(hardLink);
+        expect(await evaluateRescueHookRequest(root, tool, { path: "a.txt" })).toEqual({ decision: "allow" });
+        expect(await evaluateRescueHookRequest(root, tool, { path: "new.txt" })).toEqual({ decision: "allow" });
+      }
+    } finally {
+      await cleanupTestPath(fixture);
+    }
   });
 
   // Backported from upstream v3.0.0 (edcc785, R2-2). Windows strips a

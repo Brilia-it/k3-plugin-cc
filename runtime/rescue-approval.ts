@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, type Stats } from "node:fs";
 import { access, lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 
@@ -373,10 +373,11 @@ async function inspectedPathDecision(root: string, filePath: string): Promise<Ho
 }
 
 function pathDecision(
-  outcome: "allow" | "symlink" | "reject",
+  outcome: "allow" | "symlink" | "hardlink" | "reject",
   filePath: string,
 ): HookDecision {
   if (outcome === "allow") return { decision: "allow" };
+  if (outcome === "hardlink") return { decision: "deny", reason: `${HARD_LINK_REASON}: ${filePath}` };
   if (outcome === "symlink") {
     return {
       decision: "deny",
@@ -418,7 +419,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export async function checkApprovedPath(
   workspaceRoot: string,
   rawTargetPath: string,
-): Promise<"allow" | "symlink" | "reject"> {
+): Promise<"allow" | "symlink" | "hardlink" | "reject"> {
   const absoluteTarget = path.isAbsolute(rawTargetPath)
     ? path.resolve(rawTargetPath)
     : path.resolve(workspaceRoot, rawTargetPath);
@@ -439,8 +440,20 @@ export async function checkApprovedPath(
     candidatePath = path.resolve(ancestorRealPath, path.relative(nearestExistingAncestor, absoluteTarget));
   }
 
-  return isWithinWorkspaceOutsideAnyGit(workspaceRoot, candidatePath) ? "allow" : "reject";
+  if (!isWithinWorkspaceOutsideAnyGit(workspaceRoot, candidatePath)) return "reject";
+  return isHardLinkedFile(targetStats) ? "hardlink" : "allow";
 }
+
+/**
+ * A regular file with more than one link may share its inode with a file
+ * outside the workspace or inside .git (hard-linked package caches), and
+ * writing it in place changes that file too (upstream v3.0.0, 1399325, R-3).
+ */
+function isHardLinkedFile(stats: Stats | null): boolean {
+  return stats !== null && stats.isFile() && stats.nlink > 1;
+}
+
+const HARD_LINK_REASON = "rescue does not write through hard links";
 
 async function checkApprovedDirectory(
   workspaceRoot: string,
