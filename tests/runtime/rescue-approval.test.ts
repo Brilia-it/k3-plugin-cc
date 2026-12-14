@@ -309,7 +309,6 @@ describe("evaluateRescueHookRequest", () => {
       { name: "numeric cwd", input: { command: "bun test", cwd: 42 }, reason: "Bash cwd" },
       { name: "null cwd", input: { command: "bun test", cwd: null }, reason: "Bash cwd" },
       { name: "empty cwd", input: { command: "bun test", cwd: "" }, reason: "non-empty string" },
-      { name: "filesystem error", input: { command: "bun test", cwd: "file.txt/x" }, reason: "cannot inspect Bash cwd" },
       { name: "NUL spelling", input: { command: "bun test", cwd: "sub\0" }, reason: "can resolve differently in kimi-code" },
       { name: "command rejection after valid cwd", input: { command: "rm -rf x", cwd: "sub" }, reason: "rm" },
       { name: "cwd rejection before command policy", input: { command: "rm -rf x", cwd: "../escape" }, reason: "Bash cwd" },
@@ -339,6 +338,27 @@ describe("evaluateRescueHookRequest", () => {
           : { decision: "allow" });
       } finally {
         await cleanupTestPath(fixture);
+      }
+    });
+
+    // Kept apart from the symlink fixture above so it also runs where
+    // symlinks need privileges. A name past every platform's path limit is a
+    // real inspection error everywhere (ENAMETOOLONG); the child of a regular
+    // file is ENOTDIR on POSIX but ENOENT on Windows, so it pins only the deny.
+    test("an uninspectable cwd is denied with the inspection error, the child of a file is denied on every platform", async () => {
+      const root = await createGitRepoFixture("rescue-bash-cwd-error");
+      try {
+        await writeFile(path.join(root, "file.txt"), "fixture");
+        expect(await evaluateRescueHookRequest(root, "Bash", { command: "bun test", cwd: "x".repeat(40_000) })).toEqual({
+          decision: "deny",
+          reason: expect.stringContaining("cannot inspect Bash cwd"),
+        });
+        expect(await evaluateRescueHookRequest(root, "Bash", { command: "bun test", cwd: "file.txt/x" })).toEqual({
+          decision: "deny",
+          reason: expect.stringMatching(/cannot inspect Bash cwd|missing or not a directory/),
+        });
+      } finally {
+        await cleanupTestPath(root);
       }
     });
   });
