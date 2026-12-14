@@ -412,4 +412,39 @@ describe("write labels refuse a trusted root containing a backslash", () => {
     );
     expect(decision).toEqual({ decision: "allow" });
   });
+
+  // pursue's goal metadata tools returned before the root guard. The rule is
+  // lexical and keyed on process.platform, so the POSIX branch is pinned on
+  // every host by presenting a POSIX platform for the call.
+  test.each([
+    ["GetGoal", {}],
+    ["UpdateGoal", { status: "complete" }],
+    ["UpdateGoal", { status: "blocked" }],
+  ])("pursue's %s is denied on a POSIX backslash root", async (tool, toolInput) => {
+    const ctx = {
+      commandLabel: "rescue",
+      operationKind: "pursue",
+      trustedWorkspaceRoot: "/work/a\\b",
+      rescueEvaluator: async () => ({ decision: "allow" as const }),
+    };
+    const decision = await withPlatform("linux", () => decideHookOutcome({ tool_name: tool, tool_input: toolInput }, ctx));
+    expect(decision).toEqual({
+      decision: "deny",
+      reason: expect.stringContaining("contains a backslash, which kimi-code reads as a path separator"),
+    });
+    const plain = await withPlatform("linux", () =>
+      decideHookOutcome({ tool_name: tool, tool_input: toolInput }, { ...ctx, trustedWorkspaceRoot: "/work/ab" }),
+    );
+    expect(plain).toEqual({ decision: "allow" });
+  });
 });
+
+async function withPlatform<T>(platform: NodeJS.Platform, run: () => Promise<T>): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...original, value: platform });
+  try {
+    return await run();
+  } finally {
+    Object.defineProperty(process, "platform", original);
+  }
+}

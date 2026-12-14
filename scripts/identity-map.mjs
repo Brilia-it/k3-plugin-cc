@@ -314,11 +314,11 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "runtime/swarm-activation.ts":
     "security backport from v3.0.0: swarm-write refuses to launch on POSIX when the run directory or trusted root holds a backslash (upstream d62e42b)",
   "runtime/hooks/approval-policy.ts":
-    "security backport from v3.0.0: the rescue and swarm-write labels deny every tool on POSIX when the trusted root holds a backslash (upstream d62e42b)",
+    "security backport from v3.0.0: the rescue and swarm-write labels deny every tool on POSIX when the trusted root holds a backslash, pursue goal metadata tools included (upstream d62e42b)",
   "tests/runtime/cli-client.test.ts": "security backport from v3.0.0: launch refusal on a backslash workspace (upstream d62e42b)",
   "tests/runtime/swarm-activation.test.ts": "security backport from v3.0.0: swarm-write refusal on a backslash workspace (upstream d62e42b)",
   "tests/runtime/approval-policy.test.ts":
-    "security backport from v3.0.0: hook denial on a backslash trusted root (upstream d62e42b), skipped on Windows where the rule does not apply",
+    "security backport from v3.0.0: hook denial on a backslash trusted root (upstream d62e42b), skipped on Windows where the rule does not apply; pursue goal tools pinned on every host with a presented POSIX platform",
   "runtime/hooks/managed-block.ts":
     "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8); a timeout diagnosis quotes the value only when it is an integer (fork fix)",
   "tests/runtime/hook-install.test.ts":

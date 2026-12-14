@@ -105,7 +105,9 @@ export function decideHookOutcomePure(input, ctx) {
                 (args.status === "complete" || args.status === "blocked")));
         if (label === "rescue" && ctx.operationKind === "pursue" &&
             typeof ctx.trustedWorkspaceRoot === "string" && ctx.trustedWorkspaceRoot.trim().length > 0 && validArgs) {
-            return { decision: "allow" };
+            // The root guard covers every tool of a write label, the goal
+            // metadata tools included (upstream v3.0.0, R2-3).
+            return backslashRootDenial(ctx.trustedWorkspaceRoot, toolName) ?? { decision: "allow" };
         }
         return {
             decision: "deny",
