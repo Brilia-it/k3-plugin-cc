@@ -53,7 +53,10 @@ the 3.0.0 command renames or policy changes. Each one has a test that failed bef
   options, and git refuses shortened forms of its write and execute options. `git status` and
   `git diff` rewrote the index inside `.git`; they are now accepted only as
   `git --no-optional-locks status` and `git -c diff.autoRefreshIndex=false diff`, the spellings
-  that do not write.
+  that do not write; the rescue prompt names them. `uniq` is accepted only reading its input
+  from a pipe and writing to the screen, with no file name at all. `tsc` is no longer approved
+  in rescue: it can be told to write in ways the hook cannot see. `docs/safety.md` lists what
+  the hook still cannot stop.
 - **Hard links.** A file in the workspace hard-linked to a file outside it, or inside `.git`,
   passed every path check. Write, Edit and MultiEdit now refuse a file with more than one link
   (upstream 1399325; the 2.5.6 shell policy has no `cp`, so only these tools carry it).
