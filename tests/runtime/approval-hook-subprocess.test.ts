@@ -349,8 +349,29 @@ describe("fail-closed decision deadline", () => {
   }, 30_000);
 
   test("the deadline sits strictly below the installed hook timeout", () => {
-    expect(HOOK_DECISION_DEADLINE_MS).toBe(10_000);
+    // 7 s of margin: kimi-code's 15 s timer also covers the shell wrapper,
+    // process exit and the close of both output pipes.
+    expect(HOOK_DECISION_DEADLINE_MS).toBe(8_000);
     expect(HOOK_DECISION_DEADLINE_MS).toBeLessThan(HOOK_TIMEOUT_S * 1000);
     expect(HOOK_TIMEOUT_S).toBe(15);
+  });
+
+  // A synchronous stall blocks the event loop, so the timer cannot fire; an
+  // allow reached after the deadline must still become a deny.
+  test("an allow reached after a synchronous stall past the deadline denies", async () => {
+    const result = await invokeHook(read, labelled({ [HOOK_TEST_DELAY_ENV]: `busy:${HOOK_DECISION_DEADLINE_MS + 500}` }));
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain("no decision within");
+  }, 30_000);
+
+  // The deadline is counted from process start (performance.now), and the
+  // entry arms it before loading the policy modules: they are imported
+  // dynamically, so module load counts against the deadline too.
+  test("the entry loads the policy modules only after arming the deadline", async () => {
+    const source = await Bun.file(hookScriptPath).text();
+    const staticImports = source.split("\n").filter((line) => /^import\s+(?!type\b)/.test(line));
+    expect(staticImports.join("\n")).not.toMatch(/approval-policy|rescue-approval|managed-block/);
+    expect(source).toContain('await import("./approval-policy.js")');
+    expect(source).toContain('await import("../rescue-approval.js")');
   });
 });

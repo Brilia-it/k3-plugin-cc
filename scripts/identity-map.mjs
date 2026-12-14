@@ -312,9 +312,9 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "runtime/cli-client.ts":
     "security backport from v3.0.0: rescue and swarm-write refuse to launch on POSIX when the run directory or trusted root holds a backslash, CLI_TRUSTED_WORKSPACE_ROOT_INVALID (upstream d62e42b); every spawn deletes the test-only hook delay variable (upstream 98ec944)",
   "runtime/hooks/approval-hook.ts":
-    "security backport from v3.0.0: a labelled call that has not decided within the 10 s deadline denies, since a hook that times out is read as allow; the test-only delay variable (upstream 98ec944, constants from managed-block.ts)",
+    "security backport from v3.0.0: a labelled call that has not decided within the deadline denies, since a hook that times out is read as allow; the test-only delay variable (upstream 98ec944). Fork hardening: 8 s deadline counted from process start, armed before the policy modules load (dynamic imports), elapsed time checked again before an allow, busy test delay",
   "tests/runtime/approval-hook-subprocess.test.ts":
-    "security backport from v3.0.0: tests of the fail-closed decision deadline (upstream 98ec944), constants imported from managed-block.ts; the allowed rescue git read spelled with --no-optional-locks; two rescue denials also accept the Windows path grammar reason (fork)",
+    "security backport from v3.0.0: tests of the fail-closed decision deadline (upstream 98ec944), constants imported from managed-block.ts, plus the synchronous-stall and import-order checks of the fork hardening; the allowed rescue git read spelled with --no-optional-locks; two rescue denials also accept the Windows path grammar reason (fork)",
   "runtime/swarm-activation.ts":
     "security backport from v3.0.0: swarm-write activation refuses to launch on POSIX when the run directory or trusted root holds a backslash (upstream d62e42b); deactivation, which is cleanup, does not (fork fix)",
   "runtime/hooks/approval-policy.ts":
@@ -325,11 +325,13 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "tests/runtime/approval-policy.test.ts":
     "security backport from v3.0.0: hook denial on a backslash trusted root (upstream d62e42b), skipped on Windows where the rule does not apply; pursue goal tools pinned on every host with a presented POSIX platform",
   "runtime/hooks/managed-block.ts":
-    "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8), the hook decision deadline and test delay variable too (upstream 98ec944); a timeout diagnosis quotes the value only when it is an integer (fork fix)",
+    "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8), the hook decision deadline and test delay variable too (upstream 98ec944), now defined in hook-timing.ts and re-exported here; a timeout diagnosis quotes the value only when it is an integer (fork fix)",
   "tests/runtime/hook-install.test.ts":
     "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have; tests that a timeout diagnosis never quotes a non-integer value (fork fix)",
   "tests/runtime/setup.test.ts":
     "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8); a non-integer timeout repaired without quoting it, a timeout after the END marker named in the refusal (fork fixes)",
+  "runtime/hooks/hook-timing.ts":
+    "added: security backport from v3.0.0, the hook timing constants under upstream's own file name (upstream 8881a31, 98ec944), import-free so the hook entry loads it before arming its deadline; 8 s deadline instead of upstream's 10 s (fork)",
   "runtime/toml-error.ts":
     "added: security backport from v3.0.0, tomlErrorLocation (upstream c32cd13 puts it in runtime/util.ts, which the 2.5.6 line does not have)",
   "runtime/hooks/config-safety.ts":
