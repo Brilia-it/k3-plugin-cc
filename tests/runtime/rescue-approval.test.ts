@@ -975,6 +975,48 @@ describe("evaluateRescueHookRequest", () => {
   // check yet bash expands it. `hasUnsafeShellSyntax` is the whole-command gate
   // that runs BEFORE the parser; verify its exact reject/allow boundary. (kimi
   // whole-repo audit 2026-07-17.)
+  // GNU getopt_long and git's parse-options accept any unambiguous prefix of
+  // a long option, so `sort --out=F` is `sort --output=F`. The pipeline tools
+  // accept only their full long option names (fail closed); git refuses any
+  // prefix of its write or exec options.
+  describe("Bash allowlist: abbreviated long options", () => {
+    test.each([
+      "rg x . | sort --o=/tmp/pwned",
+      "rg x . | sort --ou=/tmp/pwned",
+      "rg x . | sort --out=/tmp/pwned",
+      "rg x . | sort --outp /tmp/pwned",
+      "rg x . | sort --temp=/tmp/evil",
+      "rg x . | sort --temporary=/tmp/evil",
+      "rg x . | sort --comp=sh",
+      "rg x . | sort --compress=sh",
+      "rg x . | head --lin=3",
+      "rg x . | uniq --cou",
+      "rg x . | wc --l",
+      "git diff --out=/tmp/x.diff",
+      "git log --outp=/tmp/x.log",
+      "git show --o=/tmp/x",
+      "git grep --open=sh needle",
+      "git grep --open-files=sh needle",
+    ])("refuses %s", (command) => {
+      expect(validateShellCommand(command).response).toBe("reject");
+    });
+
+    test.each([
+      "rg x . | sort --reverse",
+      "rg x . | sort --key=2 --numeric-sort",
+      "rg x . | sort --field-separator=, --unique",
+      "rg x . | head --lines=3",
+      "rg x . | tail --lines=3",
+      "rg x . | uniq --count",
+      "rg x . | wc --lines",
+      "rg x . | sort -- -file",
+      "git log --oneline",
+      "git show --stat HEAD",
+    ])("allows %s", (command) => {
+      expect(validateShellCommand(command).response).toBe("approve");
+    });
+  });
+
   describe("hasUnsafeShellSyntax keystone gate", () => {
     test("rejects every expansion/substitution shape the parser mishandles", () => {
       const unsafe = [

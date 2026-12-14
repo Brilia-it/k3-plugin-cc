@@ -70,6 +70,56 @@ const PYTEST_REPORT_FLAGS = [
   "--report-log",
 ];
 const PIPELINE_PLUMBING = new Set(["head", "tail", "wc", "sort", "uniq"]);
+// GNU getopt_long accepts any unambiguous prefix of a long option, so
+// `sort --out=F` is `sort --output=F`. The pipeline tools accept only these
+// full long names, fail closed: an abbreviation or an option missing here is
+// refused. sort's --output, --temporary-directory and --compress-program are
+// left out on purpose (they write or execute).
+const PIPELINE_LONG_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  sort: new Set([
+    "--ignore-leading-blanks", "--dictionary-order", "--ignore-case", "--general-numeric-sort",
+    "--ignore-nonprinting", "--month-sort", "--human-numeric-sort", "--numeric-sort", "--random-sort",
+    "--random-source", "--reverse", "--sort", "--version-sort", "--batch-size", "--check", "--debug",
+    "--files0-from", "--key", "--merge", "--stable", "--buffer-size", "--field-separator", "--parallel",
+    "--unique", "--zero-terminated", "--help", "--version",
+  ]),
+  uniq: new Set([
+    "--count", "--repeated", "--all-repeated", "--skip-fields", "--group", "--ignore-case",
+    "--skip-chars", "--unique", "--zero-terminated", "--check-chars", "--help", "--version",
+  ]),
+  head: new Set(["--bytes", "--lines", "--quiet", "--silent", "--verbose", "--zero-terminated", "--help", "--version"]),
+  tail: new Set([
+    "--bytes", "--follow", "--lines", "--max-unchanged-stats", "--pid", "--quiet", "--silent", "--retry",
+    "--sleep-interval", "--verbose", "--zero-terminated", "--help", "--version",
+  ]),
+  wc: new Set(["--bytes", "--chars", "--lines", "--files0-from", "--max-line-length", "--words", "--total", "--help", "--version"]),
+};
+// git's parse-options also accepts unambiguous long-option prefixes, and
+// git's option set is too large to list: refuse any prefix of the write and
+// exec options the git branch polices (`git diff --out=F`, `git grep --open=sh`).
+const GIT_POLICED_LONG_OPTIONS = ["--output", "--output-directory", "--open-files-in-pager"];
+
+/** The first long option (before `--`) outside `allowed`, or undefined. */
+function unlistedLongOption(args: readonly string[], allowed: ReadonlySet<string>): string | undefined {
+  for (const arg of args) {
+    if (arg === "--") return undefined;
+    if (!arg.startsWith("--")) continue;
+    const name = arg.split("=", 1)[0]!;
+    if (!allowed.has(name)) return arg;
+  }
+  return undefined;
+}
+
+/** The first long option (before `--`) that is a proper prefix of a policed name. */
+function abbreviatedPolicedOption(args: readonly string[], policed: readonly string[]): string | undefined {
+  for (const arg of args) {
+    if (arg === "--") return undefined;
+    if (!arg.startsWith("--") || arg.length <= 2) continue;
+    const name = arg.split("=", 1)[0]!;
+    if (policed.some((full) => full !== name && full.startsWith(name))) return arg;
+  }
+  return undefined;
+}
 const GIT_READONLY_SUBCOMMANDS = new Set(["status", "diff", "show", "log", "grep", "blame"]);
 const CARGO_SUBCOMMANDS = new Set(["check", "clippy", "test"]);
 const GO_SUBCOMMANDS = new Set(["build", "vet", "test"]);
@@ -684,6 +734,13 @@ export function validateShellStage(
         reason: `Rescue rejects git -O/--open-files-in-pager (executes the pager value as a command): ${tokens.join(" ")}.`,
       };
     }
+    const abbreviated = abbreviatedPolicedOption(args, GIT_POLICED_LONG_OPTIONS);
+    if (abbreviated !== undefined) {
+      return {
+        ok: false,
+        reason: `Rescue rejects ${abbreviated}: git reads an abbreviated long option as the full one, and this one abbreviates ${GIT_POLICED_LONG_OPTIONS.join(", ")} (write or execute). Spell read-only options in full: ${tokens.join(" ")}.`,
+      };
+    }
     return GIT_READONLY_SUBCOMMANDS.has(firstArg)
       ? { ok: true }
       : { ok: false, reason: `Rescue rejects git mutation commands: ${tokens.join(" ")}` };
@@ -883,6 +940,13 @@ export function validateShellStage(
   }
 
   if (pipelineMode && PIPELINE_PLUMBING.has(command)) {
+    const unlisted = unlistedLongOption(args, PIPELINE_LONG_OPTIONS[command]!);
+    if (unlisted !== undefined) {
+      return {
+        ok: false,
+        reason: `Rescue rejects ${command} ${unlisted}: only full read-only long option names are accepted (GNU tools read an abbreviation as the full option, and --output, --temporary-directory and --compress-program write or execute): ${tokens.join(" ")}.`,
+      };
+    }
     // sort -o and uniq's second positional are output writes, unnecessary for
     // pipeline stages that read stdin.
     if (hasWriteShortFlag(args) || args.includes("--output")) {
