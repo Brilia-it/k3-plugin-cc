@@ -983,7 +983,11 @@ describe("H2-1: an entry enforces only when kimi-code waits for the hook's decis
       const result = evaluate([BEGIN, ...table([...extra]), END]);
       expect([extra, result.installed]).toEqual([extra, installed]);
       if (!installed) {
-        expect(result.reason).toContain(`timeout = ${extra[0]!.split("= ")[1]}`);
+        // An integer is quoted; any other value gets the fixed phrase.
+        const value = extra[0]!.split("= ")[1]!;
+        expect(result.reason).toContain(
+          Number.isInteger(Number(value)) ? `timeout = ${value}` : "a timeout that is not an integer number of seconds",
+        );
         expect(result.reason).toContain(`at least ${HOOK_TIMEOUT_S} seconds`);
         expect(result.reason).toContain("Run /k3:setup");
         expect(result.timeoutTooShort).toBe(true);

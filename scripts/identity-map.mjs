@@ -314,7 +314,7 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "runtime/hooks/approval-hook.ts":
     "security backport from v3.0.0: a labelled call that has not decided within the 10 s deadline denies, since a hook that times out is read as allow; the test-only delay variable (upstream 98ec944, constants from managed-block.ts)",
   "tests/runtime/approval-hook-subprocess.test.ts":
-    "security backport from v3.0.0: tests of the fail-closed decision deadline (upstream 98ec944), constants imported from managed-block.ts",
+    "security backport from v3.0.0: tests of the fail-closed decision deadline (upstream 98ec944), constants imported from managed-block.ts; two rescue denials also accept the Windows path grammar reason (fork)",
   "runtime/swarm-activation.ts":
     "security backport from v3.0.0: swarm-write activation refuses to launch on POSIX when the run directory or trusted root holds a backslash (upstream d62e42b); deactivation, which is cleanup, does not (fork fix)",
   "runtime/hooks/approval-policy.ts":

@@ -181,7 +181,9 @@ describe("approval-hook entry script", () => {
       },
     );
     expect(result.exitCode).toBe(2);
-    expect(result.stderr).toContain("outside the workspace");
+    // On Windows a path rooted without a drive letter is refused before
+    // containment by the fork's Windows path grammar.
+    expect(result.stderr).toMatch(/outside the workspace|rooted without a drive letter/);
   });
 
   test("rescue + Bash with disallowed command → exit 2", async () => {
@@ -235,7 +237,7 @@ describe("approval-hook entry script", () => {
     );
     expect(result.exitCode).toBe(2);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("Bash cwd");
+    expect(result.stderr).toMatch(/Bash cwd|rooted without a drive letter/);
   });
 
   test("rescue label + Read → exit 0", async () => {
