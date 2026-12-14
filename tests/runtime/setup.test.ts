@@ -1651,6 +1651,26 @@ describe("H2-1: setup checks and repairs the hook's upstream timeout", () => {
     expect(await readFile(configPath, "utf8")).toBe(trailing);
   });
 
+  // The after-END diagnosis reads the parsed TOML keys, so an escaped spelling
+  // of `timeout` is named too, and it also covers a file whose original
+  // already holds the key twice (refused at the first parse).
+  test.each([
+    { name: "escaped-key", keepOwn: false, line: '"time\\u006fut" = 1' },
+    { name: "literal-escaped-key", keepOwn: false, line: "'timeout' = 1" },
+    { name: "original-duplicate", keepOwn: true, line: "timeout = 1" },
+  ])("a timeout after the END marker ($name) is named in the refusal", async ({ name, keepOwn, line }) => {
+    const { env, configPath, healthy } = await installed(`timeout-after-end-${name}`);
+    const base = keepOwn ? healthy : healthy.replace(/^timeout = 15\n/m, "");
+    const trailing = base.replace(/^(# === END [^\n]*\n)/m, `$1${line}\n`);
+    expect(trailing).not.toBe(base);
+    await writeFile(configPath, trailing, "utf8");
+    await expect(runSetup([], makeContext(env))).rejects.toMatchObject({
+      code: "SETUP_INVALID_HOOKS_CONFIG",
+      message: expect.stringContaining("after this host's END marker"),
+    });
+    expect(await readFile(configPath, "utf8")).toBe(trailing);
+  });
+
   // A diagnosis never quotes a config value that is not an integer: a string
   // can hold anything the user pasted into the config. The bigint case of the
   // same rule is pinned in hook-install.test.ts.

@@ -341,6 +341,11 @@ async function runInstall(configPath, hookScriptPath, hostId, reviewGateEnabled,
             parseToml(original);
         }
         catch {
+            // The same after-END timeout already duplicated in the original file.
+            const own = parseManagedBlock(original, hostId).state;
+            if (own.kind === "found" && hasTimeoutAfterEndMarker(original, own.endLine)) {
+                throw timeoutAfterEndMarkerError(configPath);
+            }
             await assertKimiHookSetValid(original, configPath, "setup.install", context.env);
         }
         const repaired = removeOrphanMarkers(original);
@@ -423,7 +428,7 @@ async function runInstall(configPath, hookScriptPath, hostId, reviewGateEnabled,
             // in TOML, so the rewritten block gets a duplicate key. Name that cause
             // instead of the generic parse failure; nothing is written either way.
             if (state.kind === "found" && hasTimeoutAfterEndMarker(existing, state.endLine)) {
-                throw new RuntimeError("SETUP_INVALID_HOOKS_CONFIG", `kimi-code config at ${configPath} has a \`timeout\` line after this host's END marker. TOML still binds it to the managed [[hooks]] table, so the rewritten block would hold the key twice and kimi-code could not load any hook. Delete that line before rerunning /k3:setup; the existing config was left unchanged.`, "setup.install", { details: { configPath } });
+                throw timeoutAfterEndMarkerError(configPath);
             }
             throw error;
         }
@@ -813,14 +818,25 @@ async function writeConfigAtomic(configPath, contents) {
  * table header: TOML binds it to the managed block's [[hooks]] table.
  */
 function hasTimeoutAfterEndMarker(contents, endLine) {
+    const trailing = [];
     for (const line of contents.split(/\r?\n/).slice(endLine + 1)) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith("["))
-            return false;
-        if (/^["']?timeout["']?\s*=/.test(trimmed))
-            return true;
+        if (line.trim().startsWith("["))
+            break;
+        trailing.push(line);
     }
-    return false;
+    // Parse the trailing keys as TOML so an escaped spelling such as
+    // "timeout" is recognised; a snippet that does not parse on its own
+    // falls back to the plain line match.
+    try {
+        const keys = parseToml(trailing.join("\n"));
+        return Object.prototype.hasOwnProperty.call(keys, "timeout");
+    }
+    catch {
+        return trailing.some((line) => /^\s*["']?timeout["']?\s*=/.test(line));
+    }
+}
+function timeoutAfterEndMarkerError(configPath) {
+    return new RuntimeError("SETUP_INVALID_HOOKS_CONFIG", `kimi-code config at ${configPath} has a \`timeout\` line after this host's END marker. TOML still binds it to the managed [[hooks]] table, so the block holds the key twice and kimi-code could not load any hook. Delete that line before rerunning /k3:setup; the existing config was left unchanged.`, "setup.install", { details: { configPath } });
 }
 async function assertKimiHookSetValid(contents, configPath, stage, env) {
     const validation = await validateKimiHookSetForEnvironment(contents, env);

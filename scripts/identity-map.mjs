@@ -176,7 +176,7 @@ export const DECLARED_DIVERGENT = Object.freeze({
     "upstream's DSH hook path is not ours (no DSH here); upstream's install tree is not ours; tests of the Windows quoting and path normalisation",
   // Behaviour: Windows (T02 row 3).
   "runtime/commands/setup.ts":
-    "Windows: the shell probe runs through cmd.exe instead of reporting a skipped check as passed; classifyProbeExit names the cause. Every platform: migration of the pre-0.6 hook blocks, data directory and variable names (T02 rows 8, 9); --check --probe-model (T02 row 20). Security backport from v3.0.0: --check fails on a hook timeout kimi-code would not wait out, setup rewrites its own entry and refuses unchanged when a short copy it cannot prune remains (upstream 8881a31); a timeout line after this host's END marker is named as the cause of the refusal (fork fix)",
+    "Windows: the shell probe runs through cmd.exe instead of reporting a skipped check as passed; classifyProbeExit names the cause. Every platform: migration of the pre-0.6 hook blocks, data directory and variable names (T02 rows 8, 9); --check --probe-model (T02 row 20). Security backport from v3.0.0: --check fails on a hook timeout kimi-code would not wait out, setup rewrites its own entry and refuses unchanged when a short copy it cannot prune remains (upstream 8881a31); a timeout line after this host's END marker, in any TOML key spelling and also when the original file already holds the key twice, is named as the cause of the refusal (fork fix)",
   "tests/runtime/setup-shell-probe.test.ts": "added: tests of classifyProbeExit (NOTICE 3)",
   "tests/manual/enforcement-matrix.mjs": "added: manual Windows enforcement matrix, not run in CI (T02 row 4)",
   "tests/manual/coexistence-smoke.mjs": "added: manual smoke, upstream v2.5.6 and this fork side by side, hook blocks and MCP servers (T02 row 36)",
@@ -329,7 +329,7 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "tests/runtime/hook-install.test.ts":
     "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have; tests that a timeout diagnosis never quotes a non-integer value (fork fix)",
   "tests/runtime/setup.test.ts":
-    "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8); a non-integer timeout repaired without quoting it, a timeout after the END marker named in the refusal (fork fixes)",
+    "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8); a non-integer timeout repaired without quoting it, a timeout after the END marker named in the refusal, escaped keys and an already duplicated original included (fork fixes)",
   "runtime/hooks/hook-timing.ts":
     "added: security backport from v3.0.0, the hook timing constants under upstream's own file name (upstream 8881a31, 98ec944), import-free so the hook entry loads it before arming its deadline; 8 s deadline instead of upstream's 10 s (fork)",
   "runtime/toml-error.ts":
