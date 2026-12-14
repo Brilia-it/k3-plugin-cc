@@ -312,11 +312,11 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "runtime/cli-client.ts":
     "security backport from v3.0.0: rescue and swarm-write refuse to launch on POSIX when the run directory or trusted root holds a backslash, CLI_TRUSTED_WORKSPACE_ROOT_INVALID (upstream d62e42b)",
   "runtime/swarm-activation.ts":
-    "security backport from v3.0.0: swarm-write refuses to launch on POSIX when the run directory or trusted root holds a backslash (upstream d62e42b)",
+    "security backport from v3.0.0: swarm-write activation refuses to launch on POSIX when the run directory or trusted root holds a backslash (upstream d62e42b); deactivation, which is cleanup, does not (fork fix)",
   "runtime/hooks/approval-policy.ts":
     "security backport from v3.0.0: the rescue and swarm-write labels deny every tool on POSIX when the trusted root holds a backslash, pursue goal metadata tools included (upstream d62e42b)",
   "tests/runtime/cli-client.test.ts": "security backport from v3.0.0: launch refusal on a backslash workspace (upstream d62e42b)",
-  "tests/runtime/swarm-activation.test.ts": "security backport from v3.0.0: swarm-write refusal on a backslash workspace (upstream d62e42b)",
+  "tests/runtime/swarm-activation.test.ts": "security backport from v3.0.0: swarm-write refusal on a backslash workspace (upstream d62e42b); deactivation still runs for one (fork fix)",
   "tests/runtime/approval-policy.test.ts":
     "security backport from v3.0.0: hook denial on a backslash trusted root (upstream d62e42b), skipped on Windows where the rule does not apply; pursue goal tools pinned on every host with a presented POSIX platform",
   "runtime/hooks/managed-block.ts":

@@ -306,6 +306,30 @@ describe("swarm-write activation refuses a backslash workspace", () => {
       expect(requests(await readLog(fixture))).toEqual([]);
     });
   });
+
+  // Deactivation is cleanup: `recover-swarm --apply` on a session recorded
+  // before the refusal existed must still reach the web process. The refusal
+  // is keyed on process.platform and runs synchronously before the first
+  // await, so the POSIX branch is presented for that synchronous part only;
+  // the web process then runs on the real platform.
+  test("deactivation still runs for a backslash workspace", async () => {
+    await withFixture("success", async (fixture) => {
+      const options = makeOptions(fixture, { commandLabel: "swarm-write", trustedWorkspaceRoot: fixture.cwd });
+      const identity = await preactivateSwarmSession(options);
+      const slashed = path.join(fixture.cwd, "a\\b");
+      await mkdir(slashed, { recursive: true });
+      const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+      Object.defineProperty(process, "platform", { ...original, value: "linux" });
+      let pending: Promise<void>;
+      try {
+        pending = deactivateSwarmSession({ ...options, ...identity, trustedWorkspaceRoot: slashed });
+      } finally {
+        Object.defineProperty(process, "platform", original);
+      }
+      await pending;
+      expect((await readJournal(fixture, identity)).at(-1)).toMatchObject({ type: "swarm_mode.exit" });
+    });
+  }, 15_000);
 });
 
 describe("swarm web lifecycle", () => {

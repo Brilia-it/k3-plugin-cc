@@ -111,6 +111,11 @@ export async function preactivateSwarmSession(
   let profileMutationAttempted = false;
 
   try {
+    // Activation only: deactivation is cleanup and must still reach a session
+    // recorded before this refusal existed (recover-swarm --apply).
+    if (options.commandLabel === "swarm-write") {
+      assertWorkspaceSpellable(options.commandLabel, [options.cwd, options.trustedWorkspaceRoot], "swarm-activation.pre-spawn");
+    }
     const prepared = await prepareWebSpawn(options, failureCode);
     throwIfAborted(options.signal, failureCode, "swarm-activation.pre-spawn");
     web = await startWebChild(options, prepared.env, failureCode);
@@ -264,9 +269,6 @@ async function prepareWebSpawn(
       "swarm-activation.pre-spawn",
       { details: { command_label: options.commandLabel } },
     );
-  }
-  if (options.commandLabel === "swarm-write") {
-    assertWorkspaceSpellable(options.commandLabel, [options.cwd, options.trustedWorkspaceRoot], "swarm-activation.pre-spawn");
   }
   assertNoUnsafeExperimentalSelector(options.env, "swarm-activation.pre-spawn");
   assertPrefixArgsSafe(prefixArgs);
