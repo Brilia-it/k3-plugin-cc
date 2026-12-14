@@ -310,17 +310,22 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "tests/runtime/rescue-approval.test.ts":
     "security backport from v3.0.0: tests of the .git alias denials (upstream edcc785); the Bash.cwd cases skip on Windows, where `.Git.` is the `.git` file itself; tests of the path spelling denials (upstream 29d1a16), split by platform for the Windows exemption; test of the backslash trusted root (upstream d62e42b, 1df3a14); test of the command length cap (upstream a9cf066); the Bash.cwd inspection error pinned on every platform outside the symlink fixture (fork fix)",
   "runtime/cli-client.ts":
-    "security backport from v3.0.0: rescue and swarm-write refuse to launch on POSIX when the run directory or trusted root holds a backslash, CLI_TRUSTED_WORKSPACE_ROOT_INVALID (upstream d62e42b)",
+    "security backport from v3.0.0: rescue and swarm-write refuse to launch on POSIX when the run directory or trusted root holds a backslash, CLI_TRUSTED_WORKSPACE_ROOT_INVALID (upstream d62e42b); every spawn deletes the test-only hook delay variable (upstream 98ec944)",
+  "runtime/hooks/approval-hook.ts":
+    "security backport from v3.0.0: a labelled call that has not decided within the 10 s deadline denies, since a hook that times out is read as allow; the test-only delay variable (upstream 98ec944, constants from managed-block.ts)",
+  "tests/runtime/approval-hook-subprocess.test.ts":
+    "security backport from v3.0.0: tests of the fail-closed decision deadline (upstream 98ec944), constants imported from managed-block.ts",
   "runtime/swarm-activation.ts":
     "security backport from v3.0.0: swarm-write activation refuses to launch on POSIX when the run directory or trusted root holds a backslash (upstream d62e42b); deactivation, which is cleanup, does not (fork fix)",
   "runtime/hooks/approval-policy.ts":
     "security backport from v3.0.0: the rescue and swarm-write labels deny every tool on POSIX when the trusted root holds a backslash, pursue goal metadata tools included (upstream d62e42b)",
-  "tests/runtime/cli-client.test.ts": "security backport from v3.0.0: launch refusal on a backslash workspace (upstream d62e42b)",
+  "tests/runtime/cli-client.test.ts":
+    "security backport from v3.0.0: launch refusal on a backslash workspace (upstream d62e42b); the test-only hook delay never reaches a job (upstream 98ec944)",
   "tests/runtime/swarm-activation.test.ts": "security backport from v3.0.0: swarm-write refusal on a backslash workspace (upstream d62e42b); deactivation still runs for one (fork fix)",
   "tests/runtime/approval-policy.test.ts":
     "security backport from v3.0.0: hook denial on a backslash trusted root (upstream d62e42b), skipped on Windows where the rule does not apply; pursue goal tools pinned on every host with a presented POSIX platform",
   "runtime/hooks/managed-block.ts":
-    "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8); a timeout diagnosis quotes the value only when it is an integer (fork fix)",
+    "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8), the hook decision deadline and test delay variable too (upstream 98ec944); a timeout diagnosis quotes the value only when it is an integer (fork fix)",
   "tests/runtime/hook-install.test.ts":
     "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have; tests that a timeout diagnosis never quotes a non-integer value (fork fix)",
   "tests/runtime/setup.test.ts":

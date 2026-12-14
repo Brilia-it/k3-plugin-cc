@@ -5,7 +5,13 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { runCliPrompt, runCliPromptWithBudget, ResponseTimeoutError, requireSessionId } from "../../runtime/cli-client.js";
+import {
+  buildKimiCliEnvironment,
+  runCliPrompt,
+  runCliPromptWithBudget,
+  ResponseTimeoutError,
+  requireSessionId,
+} from "../../runtime/cli-client.js";
 import { assertCliResultSuccess } from "../../runtime/commands/cli-helpers.js";
 import { RuntimeError } from "../../runtime/errors.js";
 import { classifyManagedCommandFailure, classifySetupFailure } from "../../runtime/kimi-errors.js";
@@ -2389,5 +2395,18 @@ describe("runCliPromptWithBudget", () => {
     } finally {
       await cleanupTestPath(root);
     }
+  });
+});
+
+// Backported from upstream v3.0.0 (98ec944, H-3).
+describe("test-only hook delay never reaches a job's hook", () => {
+  test("the spawn deletes an ambient K3_PLUGIN_CC_HOOK_TEST_DELAY_MS", () => {
+    const env = buildKimiCliEnvironment({
+      cwd: process.cwd(),
+      env: { K3_PLUGIN_CC_HOOK_TEST_DELAY_MS: "60000" },
+      executionPlan: testExecutionPlan("kimi"),
+      commandLabel: "review",
+    });
+    expect("K3_PLUGIN_CC_HOOK_TEST_DELAY_MS" in env).toBe(false);
   });
 });

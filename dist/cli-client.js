@@ -11,6 +11,7 @@ import { assertPromptFitsCommandLine } from "./prompt-size.js";
 import { createHookEscapeMonitor } from "./hook-escape.js";
 import { RuntimeError, formatError } from "./errors.js";
 import { assertNoUnsafeExperimentalSelector, assertExecutionPlanMatchesSpawn, } from "./kimi-engine.js";
+import { HOOK_TEST_DELAY_ENV } from "./hooks/managed-block.js";
 import { assertPrefixArgsSafe } from "./kimi-command.js";
 import { resolveKimiHome } from "./kimi-home.js";
 import { backslashWorkspacePath } from "./rescue-approval.js";
@@ -856,6 +857,8 @@ export function buildKimiCliEnvironment(opts) {
         // (env on the spawned process; the model cannot alter it). See field doc.
         env.K3_PLUGIN_CC_WORKSPACE_ROOT = opts.trustedWorkspaceRoot;
     }
+    // Test-only hook delay: never reaches a job's hook (upstream v3.0.0, 98ec944).
+    delete env[HOOK_TEST_DELAY_ENV];
     return env;
 }
 function appendToTail(tail, chunk, maxBytes) {
