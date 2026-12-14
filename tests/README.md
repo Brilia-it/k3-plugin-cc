@@ -4,6 +4,8 @@ Run `bun run check` for the full gate: build, generated-surface checks, typechec
 
 The default suite uses local fixtures and mock subprocesses. Live provider calls are opt-in.
 
+On a Windows host without the symlink privilege (Developer Mode or an elevated shell), the suites whose fixtures create symlinks fail with `EPERM` before they assert anything; compare such failures against a clean checkout before blaming a change.
+
 ## Coverage
 
 | Area | Main tests |

@@ -330,6 +330,7 @@ export const DECLARED_DIVERGENT = Object.freeze({
     "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have; tests that a timeout diagnosis never quotes a non-integer value (fork fix)",
   "tests/runtime/setup.test.ts":
     "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8); a non-integer timeout repaired without quoting it, a timeout after the END marker named in the refusal, escaped keys and an already duplicated original included (fork fixes)",
+  "tests/README.md": "a note that symlink-fixture suites fail with EPERM on Windows hosts without the symlink privilege (fork)",
   "tests/runtime/rescue-command.test.ts":
     "the expected rescue prompt names the git status and diff spellings that do not write the index (fork fix)",
   "runtime/hooks/hook-timing.ts":
