@@ -178,18 +178,6 @@ const GO_WRITE_FLAGS = new Set([
     "-outputdir",
 ]);
 const CARGO_WRITE_FLAGS = new Set(["--target-dir", "--out-dir"]);
-// tsc matches option names case-INSENSITIVELY (the compiler lowercases them via
-// optionsNameMap), so `--outdir` == `--outDir`. Stored lowercase; matched
-// against lowercased arg names.
-const TSC_WRITE_FLAGS_LC = new Set([
-    "--generatecpuprofile",
-    "--generatetrace",
-    "--tsbuildinfofile",
-    "--outfile",
-    "--outdir",
-    "--out",
-    "--declarationdir",
-]);
 // ruff --config accepts an inline `key=value` override (`--config 'fix=true'`
 // flips ruff into file-rewriting mode) or an arbitrary config path — reject it
 // alongside the direct write flags.
@@ -775,25 +763,13 @@ export function validateShellStage(tokens, pipelineMode) {
             : { ok: true };
     }
     if (command === "tsc") {
-        // tsc option names are case-INSENSITIVE (compiler lowercases them), so match
-        // lowercased. `--noemit`/`--noEmit` both suppress JS emit; `--outdir` is the
-        // same write flag as `--outDir`.
-        const tscLowerNames = args.map((arg) => {
-            const eq = arg.indexOf("=");
-            return (eq === -1 ? arg : arg.slice(0, eq)).toLowerCase();
-        });
-        if (!tscLowerNames.includes("--noemit")) {
-            return { ok: false, reason: "Rescue allows tsc only with --noEmit." };
-        }
-        // --noEmit suppresses JS emit but NOT the profile/trace/buildinfo/declaration
-        // writers, which write to arbitrary paths.
-        if (tscLowerNames.some((name) => TSC_WRITE_FLAGS_LC.has(name))) {
-            return {
-                ok: false,
-                reason: `Rescue rejects tsc write flags (--generateCpuProfile, --generateTrace, --tsBuildInfoFile, --outFile, --outDir, --out, --declarationDir — case-insensitive): ${tokens.join(" ")}.`,
-            };
-        }
-        return { ok: true };
+        // BRILIA fork: tsc is not approved directly. A presence check on --noEmit
+        // passes `--noEmit false`, @response files expand options the policy
+        // cannot see, and tsconfig can steer incremental build-info writes.
+        return {
+            ok: false,
+            reason: `tsc is not approved in rescue: its effective options (a boolean value after --noEmit, @response files, tsconfig build-info settings) cannot be checked before it writes. Use pyright for type checking, or leave tsc to the main thread: ${tokens.join(" ")}.`,
+        };
     }
     if (command === "biome") {
         if (args[0] !== "check") {
@@ -1196,7 +1172,7 @@ export function validatePackageManagerCommand(command, args) {
     // Rescue requires users to invoke direct check/build tools (tsc, pyright, mypy, eslint, etc.).
     return {
         ok: false,
-        reason: `Rescue rejects ${command} ${args.join(" ")}. Use direct tools (tsc --noEmit, pyright, mypy, ruff check, eslint, pytest) instead of package.json scripts.`,
+        reason: `Rescue rejects ${command} ${args.join(" ")}. Use direct tools (pyright, mypy, ruff check, eslint, pytest) instead of package.json scripts.`,
     };
 }
 function isWithin(root, target) {

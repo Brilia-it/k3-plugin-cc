@@ -662,7 +662,6 @@ describe("evaluateRescueHookRequest", () => {
         "find . -print",
         "grep -il pattern src",
         "rg -iw needle src",
-        "tsc --noEmit",
         "pyright",
         "mypy runtime",
         "ruff check .",
@@ -717,7 +716,6 @@ describe("evaluateRescueHookRequest", () => {
         // Tool read-mode flags that resemble the new write flags but aren't.
         "cargo test --release",
         "go test -run TestOut ./...",
-        "tsc --noEmit --pretty",
         "ruff check --output-format=json .",
         "eslint . --format json",
         "mypy --strict-equality runtime",
@@ -734,7 +732,6 @@ describe("evaluateRescueHookRequest", () => {
         "pytest -rA",
         // Second-order-fix regression (Opus/Fable 2026-07-17): the new per-tool
         // checks must not over-reject legit read-only usage.
-        "tsc --noemit", // lowercase noEmit now recognized (was a false reject)
         "rg x . | sort -k2", // -k takes a value; no write
         "rg x . | sort -t,", // -t field separator; no write
         "rg x . | sort -rn", // bundled read-only short cluster
@@ -1121,6 +1118,23 @@ describe("evaluateRescueHookRequest", () => {
       "rg x . | uniq --skip-fields=1",
     ])("allows %s", (command) => {
       expect(validateShellCommand(command).response).toBe("approve");
+    });
+  });
+
+  // tsc is not approved directly: `--noEmit false` passes a presence check,
+  // and @response files expand options the policy cannot see.
+  describe("Bash allowlist: tsc is not approved in rescue", () => {
+    test.each([
+      "tsc --noEmit",
+      "tsc --noemit",
+      "tsc --noEmit false",
+      "tsc --noEmit @opts.txt",
+      "tsc @opts.txt",
+    ])("refuses %s with a plain reason", (command) => {
+      expect(validateShellCommand(command)).toEqual({
+        response: "reject",
+        feedback: expect.stringContaining("tsc is not approved in rescue"),
+      });
     });
   });
 
