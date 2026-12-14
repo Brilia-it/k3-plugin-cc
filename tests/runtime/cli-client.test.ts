@@ -2410,3 +2410,18 @@ describe("test-only hook delay never reaches a job's hook", () => {
     expect("K3_PLUGIN_CC_HOOK_TEST_DELAY_MS" in env).toBe(false);
   });
 });
+
+// Windows environment names are case-insensitive: a lowercase or mixed-case
+// spelling of the test-only delay reaches the hook as the same variable.
+describe("test-only hook delay is scrubbed in any letter case", () => {
+  test.each(["k3_plugin_cc_hook_test_delay_ms", "K3_Plugin_CC_Hook_Test_Delay_MS"])("the spawn deletes %s", (key) => {
+    const env = buildKimiCliEnvironment({
+      cwd: process.cwd(),
+      env: { [key]: "60000", KEEP_ME: "1" },
+      executionPlan: testExecutionPlan("kimi"),
+      commandLabel: "review",
+    });
+    expect(Object.keys(env).filter((name) => name.toUpperCase() === "K3_PLUGIN_CC_HOOK_TEST_DELAY_MS")).toEqual([]);
+    expect(env.KEEP_ME).toBe("1");
+  });
+});

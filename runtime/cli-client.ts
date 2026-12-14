@@ -1179,7 +1179,11 @@ export function buildKimiCliEnvironment(opts: CliClientEnvironmentOptions): Node
     env.K3_PLUGIN_CC_WORKSPACE_ROOT = opts.trustedWorkspaceRoot;
   }
   // Test-only hook delay: never reaches a job's hook (upstream v3.0.0, 98ec944).
-  delete env[HOOK_TEST_DELAY_ENV];
+  // Matched in any letter case: Windows reads environment names that way, so
+  // a lowercase spelling would reach the hook as the same variable.
+  for (const name of Object.keys(env)) {
+    if (name.toUpperCase() === HOOK_TEST_DELAY_ENV) delete env[name];
+  }
   return env;
 }
 
