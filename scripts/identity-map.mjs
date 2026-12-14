@@ -191,7 +191,7 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "runtime/companion.ts": "TerminalJobFailure prints the artifact on stdout and exits non-zero (T02 row 14); a failed setup model probe exits non-zero (T02 row 20)",
   "runtime/commands/ask.ts": "passes the command's default budget to the background wait (T02 row 13); one model job at a time (T02 row 17); background rows born with the launcher pid, claimed by the worker (T02 row 18); a non-zero exit keeps the session (T02 row 19); bare -r skips the setup model probe (T02 row 20)",
   "runtime/commands/rescue.ts":
-    "passes the command's default budget to the background wait (T02 row 13); one model job at a time (T02 row 17); background rows born with the launcher pid, claimed by the worker (T02 row 18); a non-zero exit keeps the session (T02 row 19)",
+    "passes the command's default budget to the background wait (T02 row 13); one model job at a time (T02 row 17); background rows born with the launcher pid, claimed by the worker (T02 row 18); a non-zero exit keeps the session (T02 row 19); the rescue prompt names the git status and diff spellings that do not write the index (fork fix)",
   "tests/runtime/wait-budget.test.ts": "added: the wait follows the job budget, JOB_WAIT_TIMEOUT text (NOTICE 3)",
   "tests/runtime/wait-exit-code.test.ts": "added: a waited failed job exits non-zero with its artifact on stdout (NOTICE 3)",
   // Behaviour: Kimi's provider limits classified apart from STARTUP_FAILED (T02 row 16).
@@ -300,7 +300,7 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "docs/invariants.md": "no DeepSeek Harness host",
   "docs/migration.md": "no DeepSeek Harness host",
   "docs/models.md": "no DeepSeek Harness host",
-  "docs/safety.md": "no DeepSeek Harness host; the fork's git read prefixes and abbreviated long option rule; tsc no longer named as a direct tool",
+  "docs/safety.md": "no DeepSeek Harness host; the fork's git read prefixes and abbreviated long option rule; tsc no longer named as a direct tool; a section of documented residuals (config-steered writes, git repository config, hook timeout read as allow)",
   "runtime/README.md": "no DeepSeek Harness host",
   "scripts/README.md": "no DeepSeek Harness scripts or surfaces",
   // Security: fixes upstream shipped in v3.0.0, backported onto the 2.5.6 line
@@ -330,6 +330,8 @@ export const DECLARED_DIVERGENT = Object.freeze({
     "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have; tests that a timeout diagnosis never quotes a non-integer value (fork fix)",
   "tests/runtime/setup.test.ts":
     "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8); a non-integer timeout repaired without quoting it, a timeout after the END marker named in the refusal, escaped keys and an already duplicated original included (fork fixes)",
+  "tests/runtime/rescue-command.test.ts":
+    "the expected rescue prompt names the git status and diff spellings that do not write the index (fork fix)",
   "runtime/hooks/hook-timing.ts":
     "added: security backport from v3.0.0, the hook timing constants under upstream's own file name (upstream 8881a31, 98ec944), import-free so the hook entry loads it before arming its deadline; 8 s deadline instead of upstream's 10 s (fork)",
   "runtime/toml-error.ts":

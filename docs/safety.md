@@ -184,6 +184,14 @@ agent-core-v2's `Bash` tool accepts a separate `cwd` argument and executes there
 
 The full table lives in `runtime/rescue-approval.ts`. Test coverage is in `tests/runtime/rescue-approval.test.ts` — every accept-shape and every reject-shape has at least one regression test.
 
+### Documented residuals (BRILIA fork, 2.5.6-brilia.0.1.1)
+
+These writes are not closed by the hook; they sit under the trust boundaries above.
+
+- **Config-steered writes, under the runner trust boundary.** An allowed tool can write where its project or user config points: tsconfig `incremental` / `tsBuildInfoFile` (which is why rescue does not approve `tsc` at all), `.cargo/config` `target-dir`, ruff and mypy `cache-dir` and ruff fix settings in `pyproject.toml` or `ruff.toml`, ESLint cache settings, Go's `GOCACHE`, and pyright's `stubPath`.
+- **Git repository config, under the repository trust boundary.** Allowed git reads still honour the repository's config: a `textconv` cache, lazy fetches in a partial clone, and an `fsmonitor` hook can write or run code. Rescue only stops git's ordinary index refresh (`git --no-optional-locks status`, `git -c diff.autoRefreshIndex=false diff`).
+- **A hook that times out or crashes is allowed by kimi-code 2.1.1.** The hook denies a labelled call it has not decided within 8 seconds of starting, and checks the time again before every allow; this narrows the window under the installed 15-second timeout but cannot close it, since kimi-code's own timer decides last.
+
 ### Trust boundary: kimi-code 0.31 custom agents and system prompts
 
 kimi-code 0.31.0 brings custom-agent discovery and plugin system-prompt contributions to the default v1 print engine. It discovers project profiles under `<git-root>/.kimi-code/agents` and `<git-root>/.agents/agents` as well as user and enabled-plugin sources. A profile declaring `override: true` can replace a builtin name such as `agent` or `coder`; `~/.kimi-code/SYSTEM.md` can replace the default main-agent prompt, and enabled plugins can append system instructions. The bound catalog/profile is snapshotted into the upstream session, so resume preserves the selected instructions rather than proving the current repository files are unchanged.

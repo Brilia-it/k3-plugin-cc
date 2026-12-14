@@ -46,6 +46,7 @@ const EXPECTED_RESCUE_PROMPT_PREFIX = [
   "Follow repository instructions and inspect the current state before editing.",
   "Implement the smallest complete change that satisfies the task instead of stopping at a plan.",
   "Do not mutate git state.",
+  "Inspect git with `git --no-optional-locks status` and `git -c diff.autoRefreshIndex=false diff`; plain `git status` and `git diff` write the index and are refused.",
   "Run proportionate relevant checks, and never claim unrun checks passed.",
   "Do not narrate progress.",
   "Finish with a self-contained report of changed files, verification commands and results, and unfinished work or blockers.",

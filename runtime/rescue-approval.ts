@@ -771,7 +771,7 @@ export function validateShellStage(
     if (firstArg.startsWith("-")) {
       return {
         ok: false,
-        reason: `Rescue rejects git pre-subcommand flags (e.g. -c/-C/-p/--no-pager/--exec-path): ${tokens.join(" ")}. Put the read-only subcommand immediately after \`git\`.`,
+        reason: `Rescue rejects git pre-subcommand flags (e.g. -c/-C/-p/--no-pager/--exec-path): ${tokens.join(" ")}. Only two prefixes are accepted before the subcommand: \`--no-optional-locks\` (for \`git --no-optional-locks status\`) and \`-c diff.autoRefreshIndex=false\` (for \`git -c diff.autoRefreshIndex=false diff\`); otherwise put the read-only subcommand right after \`git\`.`,
       };
     }
     // git grep -O/--open-files-in-pager executes its pager value. The long form

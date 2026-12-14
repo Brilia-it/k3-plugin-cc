@@ -1083,6 +1083,18 @@ describe("evaluateRescueHookRequest", () => {
       expect(validateShellCommand(command).response).toBe("approve");
     });
 
+    test("the pre-subcommand refusal names the two accepted prefixes", () => {
+      const refusal = validateShellCommand("git -c core.pager=sh show HEAD");
+      expect(refusal).toEqual({
+        response: "reject",
+        feedback: expect.stringContaining("--no-optional-locks"),
+      });
+      expect(refusal).toEqual({
+        response: "reject",
+        feedback: expect.stringContaining("-c diff.autoRefreshIndex=false"),
+      });
+    });
+
     test("the refusal tells the model the non-writing spelling", () => {
       expect(validateShellCommand("git status")).toEqual({
         response: "reject",
