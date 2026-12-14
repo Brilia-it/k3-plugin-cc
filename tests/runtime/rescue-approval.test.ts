@@ -446,15 +446,19 @@ describe("evaluateRescueHookRequest", () => {
   });
 
   describe("Bash cwd confinement", () => {
+    // On Windows a rootless `/tmp` and a `..` component are refused by the path
+    // grammar before containment, with the spelling denial.
+    const spelled = (posixReason: string) =>
+      process.platform === "win32" ? "can resolve differently in kimi-code" : posixReason;
     const cases: { name: string; input: { command: string; cwd?: unknown }; reason?: string }[] = [
       { name: "absent cwd", input: { command: "bun test" } },
       { name: "undefined cwd", input: { command: "bun test", cwd: undefined } },
       { name: "absolute subdirectory", input: { command: "bun test", cwd: "<root>/sub" } },
       { name: "relative subdirectory", input: { command: "bun test", cwd: "sub" } },
       { name: "workspace root", input: { command: "bun test", cwd: "." } },
-      { name: "test outside workspace", input: { command: "bun test", cwd: "/tmp" }, reason: "Bash cwd" },
-      { name: "git outside workspace", input: { command: "git status", cwd: "/tmp" }, reason: "Bash cwd" },
-      { name: "relative escape", input: { command: "bun test", cwd: "../escape" }, reason: "outside the workspace" },
+      { name: "test outside workspace", input: { command: "bun test", cwd: "/tmp" }, reason: spelled("Bash cwd") },
+      { name: "git outside workspace", input: { command: "git --no-optional-locks status", cwd: "/tmp" }, reason: spelled("Bash cwd") },
+      { name: "relative escape", input: { command: "bun test", cwd: "../escape" }, reason: spelled("outside the workspace") },
       { name: ".git directory", input: { command: "bun test", cwd: "<root>/.git" }, reason: "inside .git" },
       { name: "nested .git directory", input: { command: "bun test", cwd: "sub/.git" }, reason: "inside .git" },
       { name: "final symlink outside", input: { command: "bun test", cwd: "<root>/link-out" }, reason: "symlink" },
@@ -469,7 +473,7 @@ describe("evaluateRescueHookRequest", () => {
       { name: "empty cwd", input: { command: "bun test", cwd: "" }, reason: "non-empty string" },
       { name: "NUL spelling", input: { command: "bun test", cwd: "sub\0" }, reason: "can resolve differently in kimi-code" },
       { name: "command rejection after valid cwd", input: { command: "rm -rf x", cwd: "sub" }, reason: "rm" },
-      { name: "cwd rejection before command policy", input: { command: "rm -rf x", cwd: "../escape" }, reason: "Bash cwd" },
+      { name: "cwd rejection before command policy", input: { command: "rm -rf x", cwd: "../escape" }, reason: spelled("Bash cwd") },
     ];
 
     test.each(cases)("$name", async ({ input, reason }) => {
