@@ -1645,4 +1645,28 @@ describe("H2-1: setup checks and repairs the hook's upstream timeout", () => {
     await expect(runSetup([], makeContext(env))).rejects.toMatchObject({ code: "SETUP_INVALID_HOOKS_CONFIG" });
     expect(await readFile(configPath, "utf8")).toBe(trailing);
   });
+
+  // A diagnosis never quotes a config value that is not an integer: a string
+  // can hold anything the user pasted into the config. The bigint case of the
+  // same rule is pinned in hook-install.test.ts.
+  test.each([
+    { name: "string", value: '"pasted-by-mistake-MARKER"', marker: "MARKER" },
+    { name: "inline-table", value: '{ note = "MARKER" }', marker: "MARKER" },
+  ])("a non-integer timeout ($name) is diagnosed without its value, and install repairs it", async ({ name, value, marker }) => {
+    const { env, configPath, healthy } = await installed(`timeout-non-integer-${name}`);
+    const odd = healthy.replace(/^timeout = 15$/m, `timeout = ${value}`);
+    expect(odd).not.toBe(healthy);
+    await writeFile(configPath, odd, "utf8");
+
+    const check = await runSetup(["--check"], makeContext(env));
+    expect(check.probe).toBe("failed");
+    expect(check.probeError).not.toContain(marker);
+
+    const repair = await runSetup([], makeContext(env));
+    expect(repair.blockWritten).toBe(true);
+    const warnings = repair.warnings.join("\n");
+    expect(warnings).toContain("not an integer");
+    expect(warnings).not.toContain(marker);
+    expect(await readFile(configPath, "utf8")).toBe(healthy);
+  });
 });

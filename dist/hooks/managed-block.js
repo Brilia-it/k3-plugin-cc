@@ -440,10 +440,19 @@ export function findShortHookTimeout(contents, expectedCommand) {
     }
     return null;
 }
-/** `timeout = <value>` as written, for diagnoses. */
+/**
+ * `timeout = <value>` for diagnoses, quoting the value only when it is an
+ * integer. Any other value is described by a fixed phrase: a string or table
+ * can hold whatever was pasted into the config (the class of leak redacted
+ * from TOML parse errors), and JSON.stringify throws on a bigint.
+ */
 export function describeHookTimeout(timeout) {
-    const shown = typeof timeout === "number" || typeof timeout === "bigint" ? String(timeout) : JSON.stringify(timeout);
-    return `timeout = ${shown}`;
+    if (timeout === undefined)
+        return "no timeout";
+    if ((typeof timeout === "number" && Number.isInteger(timeout)) || typeof timeout === "bigint") {
+        return `timeout = ${String(timeout)}`;
+    }
+    return "a timeout that is not an integer number of seconds";
 }
 export function hookTimeoutReason(timeout) {
     return `this host's hook entry has ${describeHookTimeout(timeout)}; kimi-code reads a hook that runs past its timeout as allow, so the entry needs a timeout of at least ${HOOK_TIMEOUT_S} seconds. Run /k3:setup to rewrite it; setup leaves the config unchanged and names any copy it cannot rewrite.`;

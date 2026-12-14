@@ -12,8 +12,10 @@ import {
 } from "../../runtime/hooks/install.js";
 import { buildHookShellCommand, resolveHostId } from "../../runtime/hooks/install-paths.js";
 import {
+  describeHookTimeout,
   evaluateInstalled,
   HOOK_TIMEOUT_S,
+  hookTimeoutReason,
   UPSTREAM_DEFAULT_HOOK_TIMEOUT_S,
 } from "../../runtime/hooks/managed-block.js";
 import { cleanupTestPath, createTestPluginDataRoot } from "../helpers/test-env.js";
@@ -1032,6 +1034,30 @@ describe("H2-1: an entry enforces only when kimi-code waits for the hook's decis
       expect(status.reason).toContain("timeout = 1");
     } finally {
       await cleanupTestPath(home);
+    }
+  });
+});
+
+// A timeout diagnosis quotes the value only when it is an integer. Any other
+// value can hold whatever was pasted into the config, and an array of TOML
+// integers parsed as bigint made JSON.stringify throw.
+describe("timeout diagnoses never quote a non-integer value", () => {
+  test("integers are shown as written", () => {
+    expect(describeHookTimeout(1)).toBe("timeout = 1");
+    expect(describeHookTimeout(1n)).toBe("timeout = 1");
+  });
+
+  test.each([
+    ["string", "pasted-MARKER"],
+    ["array of bigints", [1n, 2n]],
+    ["table", { note: "pasted-MARKER" }],
+    ["float", 1.5],
+    ["boolean", true],
+  ])("a %s gets a fixed diagnosis", (_name, value) => {
+    for (const text of [describeHookTimeout(value), hookTimeoutReason(value)]) {
+      expect(text).toContain("not an integer");
+      expect(text).not.toContain("MARKER");
+      expect(text).not.toContain("1.5");
     }
   });
 });

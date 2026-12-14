@@ -320,11 +320,11 @@ export const DECLARED_DIVERGENT = Object.freeze({
   "tests/runtime/approval-policy.test.ts":
     "security backport from v3.0.0: hook denial on a backslash trusted root (upstream d62e42b), skipped on Windows where the rule does not apply",
   "runtime/hooks/managed-block.ts":
-    "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8)",
+    "security backport from v3.0.0: an entry counts as enforcing only with a timeout kimi-code waits out (>= 15 s, absent = upstream default 30 s), checked on every copy of the command; the timing constants live here because the 2.5.6 line has no hook-timing.ts (upstream 8881a31, 9cce7f8); a timeout diagnosis quotes the value only when it is an integer (fork fix)",
   "tests/runtime/hook-install.test.ts":
-    "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have",
+    "security backport from v3.0.0: tests of the hook timeout rule (upstream 8881a31), without the G6 marker-damage case the 2.5.6 line does not have; tests that a timeout diagnosis never quotes a non-integer value (fork fix)",
   "tests/runtime/setup.test.ts":
-    "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8)",
+    "security backport from v3.0.0: tests of setup --check and setup on a short hook timeout (upstream 8881a31, 9cce7f8); a non-integer timeout repaired without quoting it (fork fix)",
   "runtime/toml-error.ts":
     "added: security backport from v3.0.0, tomlErrorLocation (upstream c32cd13 puts it in runtime/util.ts, which the 2.5.6 line does not have)",
   "runtime/hooks/config-safety.ts":

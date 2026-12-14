@@ -563,10 +563,18 @@ export function findShortHookTimeout(
   return null;
 }
 
-/** `timeout = <value>` as written, for diagnoses. */
+/**
+ * `timeout = <value>` for diagnoses, quoting the value only when it is an
+ * integer. Any other value is described by a fixed phrase: a string or table
+ * can hold whatever was pasted into the config (the class of leak redacted
+ * from TOML parse errors), and JSON.stringify throws on a bigint.
+ */
 export function describeHookTimeout(timeout: unknown): string {
-  const shown = typeof timeout === "number" || typeof timeout === "bigint" ? String(timeout) : JSON.stringify(timeout);
-  return `timeout = ${shown}`;
+  if (timeout === undefined) return "no timeout";
+  if ((typeof timeout === "number" && Number.isInteger(timeout)) || typeof timeout === "bigint") {
+    return `timeout = ${String(timeout)}`;
+  }
+  return "a timeout that is not an integer number of seconds";
 }
 
 export function hookTimeoutReason(timeout: unknown): string {
