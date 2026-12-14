@@ -612,12 +612,15 @@ async function statIfExists(targetPath: string) {
 // lookup, a name too long, an unreadable reparse point) is thrown, and the
 // caller denies: kimi-code reads a hook that cannot decide as allow, so the
 // walk must never skip past a directory it could not inspect.
-async function findNearestExistingAncestor(targetDirectory: string): Promise<string> {
+export async function findNearestExistingAncestor(
+  targetDirectory: string,
+  inspect: (target: string) => Promise<unknown> = lstat,
+): Promise<string> {
   let candidate = targetDirectory;
 
   while (true) {
     try {
-      await lstat(candidate);
+      await inspect(candidate);
       return candidate;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;

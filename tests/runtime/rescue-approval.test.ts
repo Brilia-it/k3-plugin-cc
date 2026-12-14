@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   MAX_SHELL_COMMAND_LENGTH,
   evaluateRescueHookRequest,
+  findNearestExistingAncestor,
   hasUnsafeShellSyntax,
   isPathWithin,
   validateShellCommand,
@@ -350,6 +351,37 @@ describe("evaluateRescueHookRequest", () => {
       expect(windowsPathSpellingProblem("C:\\work\\repo\\a.txt", "c:\\work\\repo")).toBeNull();
       expect(windowsPathSpellingProblem("C:\\a.txt", "\\\\server\\share\\repo")).toContain("another drive");
       expect(windowsPathSpellingProblem("notes\\a.txt", "\\\\server\\share\\repo")).toBeNull();
+    });
+  });
+
+  // The native-write ancestor walk moves up only on real absence. The lookup
+  // is injected so an inspection error other than ENOENT/ENOTDIR can be
+  // produced on every host; swallowing it would skip a directory the hook
+  // could not inspect.
+  describe("nearest existing ancestor walk", () => {
+    const fsError = (code: string) => Object.assign(new Error(code), { code });
+    const leaf = path.join(path.parse(process.cwd()).root, "a", "b", "c");
+
+    test("moves up past ENOENT and ENOTDIR to the first existing directory", async () => {
+      const inspect = async (p: string) => {
+        if (p === leaf) throw fsError("ENOENT");
+        if (p === path.dirname(leaf)) throw fsError("ENOTDIR");
+      };
+      expect(await findNearestExistingAncestor(leaf, inspect)).toBe(path.dirname(path.dirname(leaf)));
+    });
+
+    test.each(["EACCES", "EPERM", "ENAMETOOLONG", "EIO"])("throws %s instead of walking past it", async (code) => {
+      const inspect = async (p: string) => {
+        if (p === leaf) throw fsError("ENOENT");
+        if (p === path.dirname(leaf)) throw fsError(code);
+      };
+      await expect(findNearestExistingAncestor(leaf, inspect)).rejects.toMatchObject({ code });
+    });
+
+    test("throws when no ancestor exists at all", async () => {
+      await expect(findNearestExistingAncestor(leaf, async () => { throw fsError("ENOENT"); })).rejects.toMatchObject({
+        code: "ENOENT",
+      });
     });
   });
 
