@@ -610,8 +610,8 @@ describe("evaluateRescueHookRequest", () => {
     test("read-only commands and safe pipelines accept", async () => {
       const repoRoot = await createGitRepoFixture("approval-shell-accept");
       const accepted = [
-        "git status",
-        "git diff",
+        "git --no-optional-locks status",
+        "git -c diff.autoRefreshIndex=false diff",
         "git show HEAD",
         "git log --oneline",
         "git grep needle",
@@ -1014,6 +1014,51 @@ describe("evaluateRescueHookRequest", () => {
       "git show --stat HEAD",
     ])("allows %s", (command) => {
       expect(validateShellCommand(command).response).toBe("approve");
+    });
+  });
+
+  // `git status` and `git diff` refresh the index and write it back into
+  // .git. status honours --no-optional-locks; diff writes even then and only
+  // diff.autoRefreshIndex=false stops it (checked with git 2.56 on Windows).
+  describe("Bash allowlist: git reads that would write the index", () => {
+    test.each([
+      "git status",
+      "git status --short",
+      "git diff",
+      "git diff --stat",
+      "git --no-optional-locks diff",
+      "git -c diff.autoRefreshIndex=false status",
+      "git -c core.pager=sh show HEAD",
+      "git -c diff.autoRefreshIndex=true diff",
+      "git --no-optional-locks -c core.pager=sh diff",
+      "git -cdiff.autoRefreshIndex=false diff",
+    ])("refuses %s", (command) => {
+      expect(validateShellCommand(command).response).toBe("reject");
+    });
+
+    test.each([
+      "git --no-optional-locks status",
+      "git --no-optional-locks status --short",
+      "git -c diff.autoRefreshIndex=false diff",
+      "git -c diff.autoRefreshIndex=false diff --stat HEAD",
+      "git --no-optional-locks -c diff.autoRefreshIndex=false diff",
+      "git log --oneline",
+      "git show HEAD",
+      "git grep needle",
+      "git blame README.md",
+    ])("allows %s", (command) => {
+      expect(validateShellCommand(command).response).toBe("approve");
+    });
+
+    test("the refusal tells the model the non-writing spelling", () => {
+      expect(validateShellCommand("git status")).toEqual({
+        response: "reject",
+        feedback: expect.stringContaining("git --no-optional-locks status"),
+      });
+      expect(validateShellCommand("git diff HEAD")).toEqual({
+        response: "reject",
+        feedback: expect.stringContaining("git -c diff.autoRefreshIndex=false diff"),
+      });
     });
   });
 

@@ -204,12 +204,12 @@ describe("approval-hook entry script", () => {
     expect(result.stderr.length).toBeGreaterThan(0);
   });
 
-  test("rescue + Bash with allowlisted git status → exit 0", async () => {
+  test("rescue + Bash with allowlisted git --no-optional-locks status → exit 0", async () => {
     const result = await invokeHook(
       {
         hook_event_name: "PreToolUse",
         tool_name: "Bash",
-        tool_input: { command: "git status" },
+        tool_input: { command: "git --no-optional-locks status" },
         cwd: process.cwd(),
       },
       {

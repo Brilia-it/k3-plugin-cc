@@ -712,7 +712,38 @@ export function validateShellStage(
   }
 
   if (command === "git") {
-    const firstArg = args[0] ?? "";
+    // Only two exact pre-subcommand prefixes are accepted, both of which stop
+    // a read from writing the index into .git: --no-optional-locks (status)
+    // and `-c diff.autoRefreshIndex=false` (diff, which ignores optional
+    // locks). Every other pre-subcommand flag stays refused below.
+    let skipped = 0;
+    let noOptionalLocks = false;
+    let noDiffRefresh = false;
+    while (true) {
+      if (args[skipped] === "--no-optional-locks") {
+        noOptionalLocks = true;
+        skipped += 1;
+      } else if (args[skipped] === "-c" && args[skipped + 1] === "diff.autoRefreshIndex=false") {
+        noDiffRefresh = true;
+        skipped += 2;
+      } else {
+        break;
+      }
+    }
+    const gitArgs = args.slice(skipped);
+    const firstArg = gitArgs[0] ?? "";
+    if (firstArg === "status" && !noOptionalLocks) {
+      return {
+        ok: false,
+        reason: `Rescue rejects git status without --no-optional-locks: it refreshes and writes the index inside .git. Use \`git --no-optional-locks status\`: ${tokens.join(" ")}.`,
+      };
+    }
+    if (firstArg === "diff" && !noDiffRefresh) {
+      return {
+        ok: false,
+        reason: `Rescue rejects git diff without -c diff.autoRefreshIndex=false: it refreshes and writes the index inside .git, even with --no-optional-locks. Use \`git -c diff.autoRefreshIndex=false diff ...\`: ${tokens.join(" ")}.`,
+      };
+    }
     // Pre-subcommand git flags shift where the subcommand lives in argv. The `-c` form in
     // particular can smuggle pager overrides: `git -c core.pager=bash show HEAD:exfil.sh`
     // makes git pipe blob contents through bash without any shell metacharacters. Any
@@ -728,13 +759,13 @@ export function validateShellStage(
     // git grep -O/--open-files-in-pager executes its pager value. The long form
     // is caught globally; reject -O here because find uses that spelling for a
     // read-only optimization level.
-    if (args.some((arg) => arg === "-O" || /^-O./.test(arg))) {
+    if (gitArgs.some((arg) => arg === "-O" || /^-O./.test(arg))) {
       return {
         ok: false,
         reason: `Rescue rejects git -O/--open-files-in-pager (executes the pager value as a command): ${tokens.join(" ")}.`,
       };
     }
-    const abbreviated = abbreviatedPolicedOption(args, GIT_POLICED_LONG_OPTIONS);
+    const abbreviated = abbreviatedPolicedOption(gitArgs, GIT_POLICED_LONG_OPTIONS);
     if (abbreviated !== undefined) {
       return {
         ok: false,
