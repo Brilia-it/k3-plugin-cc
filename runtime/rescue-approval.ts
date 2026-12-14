@@ -99,6 +99,33 @@ const PIPELINE_LONG_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
 // exec options the git branch polices (`git diff --out=F`, `git grep --open=sh`).
 const GIT_POLICED_LONG_OPTIONS = ["--output", "--output-directory", "--open-files-in-pager"];
 
+/**
+ * True when GNU uniq would see any file operand: anything after `--`, a bare
+ * `-`, or a word that is not an option or an option value. uniq's second
+ * operand is an output file, so rescue accepts uniq only reading stdin and
+ * writing stdout. -f/-s/-w and --skip-fields/--skip-chars/--check-chars take a
+ * value, joined or as the next word.
+ */
+function uniqHasOperand(args: readonly string[]): boolean {
+  const valued = new Set(["--skip-fields", "--skip-chars", "--check-chars"]);
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === "--") return index + 1 < args.length;
+    if (arg === "-" || !arg.startsWith("-")) return true;
+    if (arg.startsWith("--")) {
+      if (valued.has(arg) && !arg.includes("=")) index += 1;
+      continue;
+    }
+    for (let at = 1; at < arg.length; at += 1) {
+      if ("fsw".includes(arg[at]!)) {
+        if (at === arg.length - 1) index += 1;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 /** The first long option (before `--`) outside `allowed`, or undefined. */
 function unlistedLongOption(args: readonly string[], allowed: ReadonlySet<string>): string | undefined {
   for (const arg of args) {
@@ -1009,11 +1036,11 @@ export function validateShellStage(
     // `uniq - /tmp/out` is a write. Two+ operands ⇒ an output file is present.
     if (
       command === "uniq" &&
-      args.filter((arg) => arg === "-" || !arg.startsWith("-")).length >= 2
+      uniqHasOperand(args)
     ) {
       return {
         ok: false,
-        reason: `Rescue rejects uniq with an output-file argument (uniq IN OUT writes OUT): ${tokens.join(" ")}.`,
+        reason: `Rescue allows uniq only as a filter from stdin to stdout, with no file operand (uniq IN OUT writes OUT): ${tokens.join(" ")}.`,
       };
     }
     return { ok: true };

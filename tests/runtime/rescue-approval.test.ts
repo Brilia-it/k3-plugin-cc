@@ -1098,6 +1098,32 @@ describe("evaluateRescueHookRequest", () => {
     });
   });
 
+  // GNU uniq writes its second operand. A dash-prefixed name after `--` hid
+  // the input from the operand count, so uniq is approved only as a filter:
+  // no file operand at all, stdin in and stdout out.
+  describe("Bash allowlist: uniq only as a stdin to stdout filter", () => {
+    test.each([
+      "rg x . | uniq -- -in /tmp/out",
+      "rg x . | uniq -- -in",
+      "rg x . | uniq in.txt",
+      "rg x . | uniq -c in.txt",
+      "rg x . | uniq -",
+      "rg x . | uniq -- -",
+    ])("refuses %s", (command) => {
+      expect(validateShellCommand(command).response).toBe("reject");
+    });
+
+    test.each([
+      "rg x . | uniq",
+      "rg x . | uniq -c",
+      "rg x . | uniq -f 1",
+      "rg x . | uniq -s 2 --count",
+      "rg x . | uniq --skip-fields=1",
+    ])("allows %s", (command) => {
+      expect(validateShellCommand(command).response).toBe("approve");
+    });
+  });
+
   describe("hasUnsafeShellSyntax keystone gate", () => {
     test("rejects every expansion/substitution shape the parser mishandles", () => {
       const unsafe = [
